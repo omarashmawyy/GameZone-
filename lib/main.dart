@@ -5,7 +5,10 @@ import 'package:provider/provider.dart';
 
 import 'firebase_options.dart';
 import 'core/theme/app_theme.dart';
+
 import 'providers/auth_provider.dart';
+import 'providers/favorites_provider.dart';
+
 import 'screens/auth/login_screen.dart';
 import 'screens/home/home_screen.dart';
 
@@ -49,6 +52,7 @@ class _AuthGateState extends State<AuthGate> {
   @override
   void initState() {
     super.initState();
+
     _authStream = FirebaseAuth.instance.authStateChanges();
   }
 
@@ -58,24 +62,34 @@ class _AuthGateState extends State<AuthGate> {
 
     return StreamBuilder<User?>(
       stream: _authStream,
+
       builder: (context, snapshot) {
+        // Authentication error
         if (snapshot.hasError) {
           return const Scaffold(
             body: Center(child: Text('Authentication failed')),
           );
         }
 
-        if (auth.isLoading ||
-            snapshot.connectionState == ConnectionState.waiting) {
+        // Initial loading
+        if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),
           );
         }
 
-        if (snapshot.hasData) {
-          return const HomeScreen();
+        // User is logged in
+        if (snapshot.hasData && !auth.isLoading) {
+          return ChangeNotifierProvider(
+            key: ValueKey(snapshot.data!.uid),
+
+            create: (_) => FavoritesProvider()..loadFavorites(),
+
+            child: const HomeScreen(),
+          );
         }
 
+        // User is not logged in
         return const LoginScreen();
       },
     );
