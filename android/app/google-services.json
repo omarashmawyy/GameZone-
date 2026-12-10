@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "530679080382",
+    "project_id": "gamezone-c97c8",
+    "storage_bucket": "gamezone-c97c8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:530679080382:android:d0d6e40d316b29185e45ef",
+        "android_client_info": {
+          "package_name": "com.gamezone.gamezone"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCs44SfwRjXPz9ACgyya7Uu7Isg7JLFNGQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
