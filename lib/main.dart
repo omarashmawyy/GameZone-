@@ -3,14 +3,20 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
 import 'package:provider/provider.dart';
 
+// Firebase configuration
 import 'firebase_options.dart';
+
+// Theme
 import 'core/theme/app_theme.dart';
 
+// Providers
 import 'providers/auth_provider.dart';
 import 'providers/favorites_provider.dart';
+import 'providers/profile_provider.dart';
 
+// Screens
 import 'screens/auth/login_screen.dart';
-import 'screens/home/home_screen.dart';
+import 'screens/main_navigation.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,6 +31,7 @@ Future<void> main() async {
   );
 }
 
+// Main Application
 class GameZoneApp extends StatelessWidget {
   const GameZoneApp({super.key});
 
@@ -39,6 +46,7 @@ class GameZoneApp extends StatelessWidget {
   }
 }
 
+// Authentication Gate
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
 
@@ -62,34 +70,39 @@ class _AuthGateState extends State<AuthGate> {
 
     return StreamBuilder<User?>(
       stream: _authStream,
-
       builder: (context, snapshot) {
-        // Authentication error
+        // Authentication Error
         if (snapshot.hasError) {
           return const Scaffold(
             body: Center(child: Text('Authentication failed')),
           );
         }
 
-        // Initial loading
+        // Loading
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),
           );
         }
 
-        // User is logged in
+        // User Logged In
         if (snapshot.hasData && !auth.isLoading) {
-          return ChangeNotifierProvider(
+          return MultiProvider(
             key: ValueKey(snapshot.data!.uid),
+            providers: [
+              // Favorites Provider
+              ChangeNotifierProvider(
+                create: (_) => FavoritesProvider()..loadFavorites(),
+              ),
 
-            create: (_) => FavoritesProvider()..loadFavorites(),
-
-            child: const HomeScreen(),
+              // Profile Provider
+              ChangeNotifierProvider(create: (_) => ProfileProvider()),
+            ],
+            child: const MainNavigation(),
           );
         }
 
-        // User is not logged in
+        // User Not Logged In
         return const LoginScreen();
       },
     );

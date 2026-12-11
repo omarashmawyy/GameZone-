@@ -3,12 +3,40 @@ import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../providers/favorites_provider.dart';
-import '../../models/favorite_model.dart';
 import '../../core/theme/app_theme.dart';
-import '../favorites/favorites_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
+
+  Future<void> _confirmLogout(BuildContext context) async {
+    final shouldLogout = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Logout'),
+          content: const Text('Are you sure you want to log out of GameZone?'),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, false);
+              },
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('Logout'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (shouldLogout == true && context.mounted) {
+      await context.read<AuthProvider>().logout();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -18,14 +46,15 @@ class HomeScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('GameZone'),
+        title: const Text(
+          'GameZone',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
         actions: [
           IconButton(
             tooltip: 'Logout',
             icon: const Icon(Icons.logout),
-            onPressed: () async {
-              await auth.logout();
-            },
+            onPressed: () => _confirmLogout(context),
           ),
         ],
       ),
@@ -70,63 +99,39 @@ class HomeScreen extends StatelessWidget {
 
                   const SizedBox(height: 30),
 
-                  Text(
-                    'Saved Games: ${favorites.favoritesCount}',
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
+                  Card(
+                    color: AppTheme.cardColor,
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(
+                            Icons.favorite,
+                            color: AppTheme.primary,
+                            size: 28,
+                          ),
+
+                          const SizedBox(width: 12),
+
+                          Column(
+                            children: [
+                              Text(
+                                '${favorites.favoritesCount}',
+                                style: const TextStyle(
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const Text(
+                                'Saved Games',
+                                style: TextStyle(color: AppTheme.textSecondary),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-
-                  const SizedBox(height: 30),
-
-                  // Add test game
-                  ElevatedButton.icon(
-                    icon: const Icon(Icons.favorite_border),
-                    label: const Text('Add Test Game'),
-
-                    onPressed: () async {
-                      final success = await favorites.addFavorite(
-                        const FavoriteModel(
-                          gameId: 3498,
-                          name: 'Grand Theft Auto V',
-                          imageUrl: '',
-                          rating: 4.5,
-                        ),
-                      );
-
-                      if (!context.mounted) return;
-
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            success
-                                ? 'Game added to favorites'
-                                : 'Failed to add game',
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-
-                  const SizedBox(height: 15),
-
-                  // Open favorites screen
-                  ElevatedButton.icon(
-                    icon: const Icon(Icons.favorite),
-                    label: const Text('View Favorites'),
-
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => ChangeNotifierProvider.value(
-                            value: favorites,
-                            child: const FavoritesScreen(),
-                          ),
-                        ),
-                      );
-                    },
                   ),
                 ],
               ),
