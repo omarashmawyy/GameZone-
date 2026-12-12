@@ -166,11 +166,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
             width: double.infinity,
             child: ElevatedButton.icon(
               onPressed: () {
+                final profileProvider = context.read<ProfileProvider>();
+
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const EditProfileScreen()),
+                  MaterialPageRoute(
+                    builder: (_) => ChangeNotifierProvider.value(
+                      value: profileProvider,
+                      child: const EditProfileScreen(),
+                    ),
+                  ),
                 );
               },
+
               icon: const Icon(Icons.edit),
               label: const Text('Edit Profile'),
             ),

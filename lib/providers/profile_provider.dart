@@ -14,61 +14,72 @@ class ProfileProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
 
-  // Load user profile
   Future<void> loadProfile() async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      _userProfile = await _service.getUserProfile();
+      _userProfile = await _service.getUserProfile().timeout(
+        const Duration(seconds: 15),
+      );
 
       if (_userProfile == null) {
         _errorMessage = 'Profile not found.';
       }
     } catch (e) {
-      _errorMessage = 'Failed to load profile.';
+      _errorMessage = 'Failed to load profile: $e';
     } finally {
       _isLoading = false;
       notifyListeners();
     }
   }
 
-  // Update username and favorite genres
   Future<bool> updateProfile({
     required String username,
     required List<String> favoriteGenres,
   }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
     try {
-      await _service.updateProfile(
-        username: username,
-        favoriteGenres: favoriteGenres,
-      );
+      await _service
+          .updateProfile(username: username, favoriteGenres: favoriteGenres)
+          .timeout(const Duration(seconds: 15));
 
       await loadProfile();
-      return true;
+      return _errorMessage == null;
     } catch (e) {
-      _errorMessage = 'Failed to update profile.';
-      notifyListeners();
+      _errorMessage = 'Failed to update profile: $e';
       return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
   }
 
-  // Update profile picture
   Future<bool> updateProfileImage(String imageUrl) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
     try {
-      await _service.updateProfileImage(imageUrl);
+      await _service
+          .updateProfileImage(imageUrl)
+          .timeout(const Duration(seconds: 15));
 
       await loadProfile();
-      return true;
+      return _errorMessage == null;
     } catch (e) {
-      _errorMessage = 'Failed to update profile picture.';
-      notifyListeners();
+      _errorMessage = 'Failed to update profile picture: $e';
       return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
   }
 
-  // Clear profile data on logout
   void clearProfile() {
     _userProfile = null;
     _errorMessage = null;

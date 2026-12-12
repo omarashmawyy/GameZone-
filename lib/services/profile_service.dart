@@ -5,10 +5,8 @@ import '../models/user_model.dart';
 
 class ProfileService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
-
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
-  // Get current user's profile
   Future<UserModel?> getUserProfile() async {
     final user = _auth.currentUser;
 
@@ -25,7 +23,6 @@ class ProfileService {
     return UserModel.fromMap(document.data()!);
   }
 
-  // Update username and favorite genres
   Future<void> updateProfile({
     required String username,
     required List<String> favoriteGenres,
@@ -41,11 +38,9 @@ class ProfileService {
       'favoriteGenres': favoriteGenres,
     });
 
-    // Synchronize Firebase Authentication display name
     await user.updateDisplayName(username);
   }
 
-  // Update profile picture URL
   Future<void> updateProfileImage(String imageUrl) async {
     final user = _auth.currentUser;
 

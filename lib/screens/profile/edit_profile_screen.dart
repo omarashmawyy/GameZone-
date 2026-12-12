@@ -66,31 +66,41 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   Future<void> _saveProfile() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_isSaving || !_formKey.currentState!.validate()) return;
 
     setState(() => _isSaving = true);
 
-    final success = await context.read<ProfileProvider>().updateProfile(
-      username: _usernameController.text.trim(),
-      favoriteGenres: _selectedGenres,
-    );
+    try {
+      final success = await context.read<ProfileProvider>().updateProfile(
+        username: _usernameController.text.trim(),
+        favoriteGenres: _selectedGenres,
+      );
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    setState(() => _isSaving = false);
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          success
-              ? 'Profile updated successfully!'
-              : 'Failed to update profile.',
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            success
+                ? 'Profile updated successfully!'
+                : context.read<ProfileProvider>().errorMessage ??
+                      'Failed to update profile.',
+          ),
         ),
-      ),
-    );
+      );
 
-    if (success) {
-      Navigator.pop(context);
+      if (success) {
+        Navigator.pop(context);
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Error: $e')));
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
     }
   }
 
@@ -116,13 +126,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   'Personal Information',
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                 ),
-
                 const SizedBox(height: 20),
-
                 const Text('Username'),
-
                 const SizedBox(height: 8),
-
                 TextFormField(
                   controller: _usernameController,
                   decoration: const InputDecoration(
@@ -134,31 +140,23 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     if (value == null || value.trim().isEmpty) {
                       return 'Please enter a username';
                     }
-
                     if (value.trim().length < 3) {
                       return 'Username must be at least 3 characters';
                     }
-
                     return null;
                   },
                 ),
-
                 const SizedBox(height: 35),
-
                 const Text(
                   'Favorite Gaming Genres',
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                 ),
-
                 const SizedBox(height: 8),
-
                 const Text(
                   'Select the genres you enjoy playing.',
                   style: TextStyle(color: AppTheme.textSecondary),
                 ),
-
                 const SizedBox(height: 20),
-
                 Wrap(
                   spacing: 10,
                   runSpacing: 10,
@@ -175,16 +173,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     );
                   }).toList(),
                 ),
-
                 const SizedBox(height: 40),
-
                 SizedBox(
                   width: double.infinity,
                   height: 52,
                   child: ElevatedButton(
                     onPressed: _isSaving ? null : _saveProfile,
                     child: _isSaving
-                        ? const CircularProgressIndicator()
+                        ? const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
                         : const Text(
                             'Save Changes',
                             style: TextStyle(
@@ -194,14 +194,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                           ),
                   ),
                 ),
-
                 const SizedBox(height: 15),
-
                 SizedBox(
                   width: double.infinity,
                   height: 52,
                   child: OutlinedButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: _isSaving ? null : () => Navigator.pop(context),
                     child: const Text('Cancel'),
                   ),
                 ),
