@@ -1,0 +1,823 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+
+import '../../services/chat_service.dart';
+
+class ChatListScreen extends StatelessWidget {
+  const ChatListScreen({super.key});
+
+  static const Color _background = Color(0xFF101014);
+  static const Color _yellow = Color(0xFFFFD34E);
+
+  void _openNewChat(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const NewChatScreen()),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chatService = ChatService();
+
+    return Scaffold(
+      backgroundColor: _background,
+      appBar: AppBar(
+        backgroundColor: _background,
+        title: const Text(
+          'Messages',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 23),
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'New Chat',
+            icon: const Icon(Icons.edit_square, color: _yellow),
+            onPressed: () => _openNewChat(context),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: chatService.getMyChats(),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const _ChatState(
+              icon: Icons.error_outline,
+              title: 'Something went wrong',
+              subtitle: 'Could not load your conversations.',
+            );
+          }
+
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(
+              child: CircularProgressIndicator(color: _yellow),
+            );
+          }
+
+          final chats = snapshot.data?.docs ?? [];
+
+          if (chats.isEmpty) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const _ChatState(
+                    icon: Icons.chat_bubble_outline,
+                    title: 'No conversations yet',
+                    subtitle: 'Start chatting with other gamers!',
+                  ),
+                  const SizedBox(height: 20),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _yellow,
+                      foregroundColor: Colors.black,
+                    ),
+                    onPressed: () => _openNewChat(context),
+                    icon: const Icon(Icons.add_comment),
+                    label: const Text('Start New Chat'),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          final currentUserId = FirebaseAuth.instance.currentUser?.uid;
+
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: chats.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 12),
+            itemBuilder: (context, index) {
+              final chat = chats[index].data();
+
+              final participants = List<String>.from(
+                chat['participants'] ?? [],
+              );
+
+              final otherUserId = participants.firstWhere(
+                (id) => id != currentUserId,
+                orElse: () => '',
+              );
+
+              if (otherUserId.isEmpty) {
+                return const SizedBox.shrink();
+              }
+
+              final lastMessageAt = chat['lastMessageAt'] is Timestamp
+                  ? chat['lastMessageAt'] as Timestamp
+                  : null;
+
+              return _ConversationTile(
+                chatService: chatService,
+                otherUserId: otherUserId,
+                lastMessage: chat['lastMessage']?.toString() ?? '',
+                lastMessageAt: lastMessageAt,
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+// NEW CHAT SCREEN
+
+class NewChatScreen extends StatefulWidget {
+  const NewChatScreen({super.key});
+
+  @override
+  State<NewChatScreen> createState() => _NewChatScreenState();
+}
+
+class _NewChatScreenState extends State<NewChatScreen> {
+  static const Color _background = Color(0xFF101014);
+  static const Color _card = Color(0xFF1B1B21);
+  static const Color _yellow = Color(0xFFFFD34E);
+
+  final TextEditingController _searchController = TextEditingController();
+
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final currentUserId = FirebaseAuth.instance.currentUser?.uid;
+
+    return Scaffold(
+      backgroundColor: _background,
+      appBar: AppBar(
+        backgroundColor: _background,
+        title: const Text(
+          'New Chat',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+      ),
+      body: currentUserId == null
+          ? const _ChatState(
+              icon: Icons.lock_outline,
+              title: 'Login required',
+              subtitle: 'Please login to start a conversation.',
+            )
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: TextField(
+                    controller: _searchController,
+                    onChanged: (value) {
+                      setState(() {
+                        _searchQuery = value.trim().toLowerCase();
+                      });
+                    },
+                    style: const TextStyle(color: Colors.white),
+                    decoration: InputDecoration(
+                      hintText: 'Search gamers...',
+                      prefixIcon: const Icon(Icons.search, color: _yellow),
+                      suffixIcon: _searchQuery.isNotEmpty
+                          ? IconButton(
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _searchQuery = '');
+                              },
+                              icon: const Icon(Icons.close),
+                            )
+                          : null,
+                      filled: true,
+                      fillColor: _card,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(15),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream: FirebaseFirestore.instance
+                        .collection('users')
+                        .snapshots(),
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return const _ChatState(
+                          icon: Icons.error_outline,
+                          title: 'Could not load users',
+                          subtitle: 'Please try again later.',
+                        );
+                      }
+
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return const Center(
+                          child: CircularProgressIndicator(color: _yellow),
+                        );
+                      }
+
+                      final users = (snapshot.data?.docs ?? []).where((doc) {
+                        if (doc.id == currentUserId) return false;
+
+                        final user = doc.data();
+                        final username =
+                            user['username']?.toString().toLowerCase() ?? '';
+
+                        final email =
+                            user['email']?.toString().toLowerCase() ?? '';
+
+                        return username.contains(_searchQuery) ||
+                            email.contains(_searchQuery);
+                      }).toList();
+
+                      if (users.isEmpty) {
+                        return _ChatState(
+                          icon: Icons.people_outline,
+                          title: _searchQuery.isEmpty
+                              ? 'No other users found'
+                              : 'No gamers found',
+                          subtitle: _searchQuery.isEmpty
+                              ? 'Other gamers will appear here.'
+                              : 'Try another username.',
+                        );
+                      }
+
+                      return ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                        itemCount: users.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (context, index) {
+                          final userDoc = users[index];
+                          final user = userDoc.data();
+
+                          final username =
+                              user['username']?.toString() ?? 'Gamer';
+                          final imageUrl =
+                              user['profileImage']?.toString() ?? '';
+
+                          return Card(
+                            color: _card,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: ListTile(
+                              contentPadding: const EdgeInsets.all(12),
+                              leading: _UserAvatar(
+                                username: username,
+                                imageUrl: imageUrl,
+                                radius: 26,
+                              ),
+                              title: Text(
+                                username,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              subtitle: const Text(
+                                'Tap to start a conversation',
+                                style: TextStyle(color: Colors.grey),
+                              ),
+                              trailing: const Icon(
+                                Icons.chat_bubble_outline,
+                                color: _yellow,
+                              ),
+                              onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => ChatConversationScreen(
+                                      userName: username,
+                                      receiverId: userDoc.id,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+// CONVERSATION TILE
+
+class _ConversationTile extends StatelessWidget {
+  final ChatService chatService;
+  final String otherUserId;
+  final String lastMessage;
+  final Timestamp? lastMessageAt;
+
+  const _ConversationTile({
+    required this.chatService,
+    required this.otherUserId,
+    required this.lastMessage,
+    required this.lastMessageAt,
+  });
+
+  static const Color _card = Color(0xFF1B1B21);
+  static const Color _yellow = Color(0xFFFFD34E);
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: chatService.getUser(otherUserId),
+      builder: (context, snapshot) {
+        if (snapshot.hasError || !snapshot.hasData || !snapshot.data!.exists) {
+          return const SizedBox.shrink();
+        }
+
+        final user = snapshot.data!.data()!;
+        final username = user['username']?.toString() ?? 'Gamer';
+        final imageUrl = user['profileImage']?.toString() ?? '';
+
+        return StreamBuilder<int>(
+          stream: chatService.getUnreadCount(otherUserId),
+          builder: (context, unreadSnapshot) {
+            final unreadCount = unreadSnapshot.data ?? 0;
+            final hasUnread = unreadCount > 0;
+
+            return Card(
+              color: _card,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: ListTile(
+                contentPadding: const EdgeInsets.all(12),
+                leading: Stack(
+                  children: [
+                    _UserAvatar(
+                      username: username,
+                      imageUrl: imageUrl,
+                      radius: 27,
+                    ),
+                    if (hasUnread)
+                      Positioned(
+                        right: 0,
+                        top: 0,
+                        child: Container(
+                          width: 12,
+                          height: 12,
+                          decoration: BoxDecoration(
+                            color: _yellow,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: _card, width: 2),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                title: Text(
+                  username,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: hasUnread ? FontWeight.bold : FontWeight.w500,
+                  ),
+                ),
+                subtitle: Text(
+                  lastMessage,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: hasUnread ? Colors.white : Colors.grey,
+                    fontWeight: hasUnread ? FontWeight.w600 : FontWeight.normal,
+                  ),
+                ),
+                trailing: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      _formatDate(lastMessageAt),
+                      style: const TextStyle(color: _yellow, fontSize: 11),
+                    ),
+                    const SizedBox(height: 6),
+                    if (hasUnread)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: const BoxDecoration(
+                          color: _yellow,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Text(
+                          unreadCount > 99 ? '99+' : '$unreadCount',
+                          style: const TextStyle(
+                            color: Colors.black,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ChatConversationScreen(
+                        userName: username,
+                        receiverId: otherUserId,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  String _formatDate(Timestamp? timestamp) {
+    if (timestamp == null) return '';
+
+    final date = timestamp.toDate();
+    final now = DateTime.now();
+
+    final sameDay =
+        date.year == now.year && date.month == now.month && date.day == now.day;
+
+    if (sameDay) {
+      return '${date.hour.toString().padLeft(2, '0')}:'
+          '${date.minute.toString().padLeft(2, '0')}';
+    }
+
+    if (now.difference(date).inDays < 7 && date.isBefore(now)) {
+      const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+      return weekdays[date.weekday - 1];
+    }
+
+    return '${date.day}/${date.month}/${date.year}';
+  }
+}
+
+// CHAT CONVERSATION SCREEN
+
+class ChatConversationScreen extends StatefulWidget {
+  final String userName;
+  final String receiverId;
+
+  const ChatConversationScreen({
+    super.key,
+    required this.userName,
+    required this.receiverId,
+  });
+
+  @override
+  State<ChatConversationScreen> createState() => _ChatConversationScreenState();
+}
+
+class _ChatConversationScreenState extends State<ChatConversationScreen> {
+  final ChatService _chatService = ChatService();
+  final TextEditingController _messageController = TextEditingController();
+
+  bool _isSending = false;
+  bool _isMarkingSeen = false;
+
+  Future<void> _markIncomingMessagesAsSeen() async {
+    if (_isMarkingSeen) return;
+
+    _isMarkingSeen = true;
+
+    try {
+      await _chatService.markMessagesAsSeen(widget.receiverId);
+    } catch (_) {
+      // The unread count will remain until Firestore accepts the update.
+    } finally {
+      _isMarkingSeen = false;
+    }
+  }
+
+  Future<void> _sendMessage() async {
+    final message = _messageController.text.trim();
+
+    if (message.isEmpty || _isSending) return;
+
+    setState(() => _isSending = true);
+    _messageController.clear();
+
+    try {
+      await _chatService.sendMessage(
+        receiverId: widget.receiverId,
+        message: message,
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      _messageController.text = message;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not send message. Please try again.'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSending = false);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _messageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final currentUserId = FirebaseAuth.instance.currentUser?.uid;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF101014),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF101014),
+        title: Text(
+          widget.userName,
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: _chatService.getMessages(widget.receiverId),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return const Center(
+                    child: Text(
+                      'Could not load messages.',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  );
+                }
+
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(
+                    child: CircularProgressIndicator(color: Color(0xFFFFD34E)),
+                  );
+                }
+
+                final messages = snapshot.data?.docs ?? [];
+
+                if (messages.isEmpty) {
+                  return const Center(
+                    child: Text(
+                      'Start the conversation!',
+                      style: TextStyle(color: Colors.grey),
+                    ),
+                  );
+                }
+
+                final hasUnreadIncoming = messages.any((message) {
+                  final data = message.data();
+
+                  return data['receiverId'] == currentUserId &&
+                      data['isSeen'] != true;
+                });
+
+                if (hasUnreadIncoming) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) {
+                      _markIncomingMessagesAsSeen();
+                    }
+                  });
+                }
+
+                return ListView.builder(
+                  reverse: true,
+                  padding: const EdgeInsets.all(16),
+                  itemCount: messages.length,
+                  itemBuilder: (context, index) {
+                    final data = messages[index].data();
+                    final isMe = data['senderId'] == currentUserId;
+
+                    final timestamp = data['createdAt'] is Timestamp
+                        ? (data['createdAt'] as Timestamp).toDate()
+                        : null;
+
+                    final time = timestamp == null
+                        ? ''
+                        : TimeOfDay.fromDateTime(timestamp).format(context);
+
+                    final isSeen = data['isSeen'] == true;
+
+                    return Align(
+                      alignment: isMe
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      child: Container(
+                        constraints: BoxConstraints(
+                          maxWidth: MediaQuery.of(context).size.width * 0.75,
+                        ),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isMe
+                              ? const Color(0xFFFFD34E)
+                              : const Color(0xFF1B1B21),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              data['text']?.toString() ?? '',
+                              style: TextStyle(
+                                color: isMe ? Colors.black : Colors.white,
+                                fontSize: 15,
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  time,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: isMe
+                                        ? Colors.black54
+                                        : Colors.white54,
+                                  ),
+                                ),
+                                if (isMe) ...[
+                                  const SizedBox(width: 5),
+                                  Icon(
+                                    isSeen ? Icons.done_all : Icons.done,
+                                    size: 14,
+                                    color: isSeen
+                                        ? Colors.blue
+                                        : Colors.black54,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.all(12),
+            color: const Color(0xFF1B1B21),
+            child: SafeArea(
+              top: false,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _messageController,
+                      minLines: 1,
+                      maxLines: 4,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _sendMessage(),
+                      style: const TextStyle(color: Colors.white),
+                      decoration: InputDecoration(
+                        hintText: 'Type a message...',
+                        filled: true,
+                        fillColor: const Color(0xFF101014),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(25),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    onPressed: _isSending ? null : _sendMessage,
+                    icon: const Icon(Icons.send),
+                    color: const Color(0xFFFFD34E),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// USER AVATAR
+
+class _UserAvatar extends StatelessWidget {
+  final String username;
+  final String imageUrl;
+  final double radius;
+
+  const _UserAvatar({
+    required this.username,
+    required this.imageUrl,
+    required this.radius,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = CircleAvatar(
+      radius: radius,
+      backgroundColor: const Color(0xFFFFD34E),
+      child: Text(
+        username.isNotEmpty ? username[0].toUpperCase() : 'G',
+        style: const TextStyle(
+          color: Colors.black,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+
+    if (imageUrl.trim().isEmpty) {
+      return fallback;
+    }
+
+    return ClipOval(
+      child: Image.network(
+        imageUrl,
+        width: radius * 2,
+        height: radius * 2,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) => fallback,
+        loadingBuilder: (context, child, loadingProgress) {
+          if (loadingProgress == null) return child;
+
+          return SizedBox(
+            width: radius * 2,
+            height: radius * 2,
+            child: const Center(
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Color(0xFFFFD34E),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// EMPTY / ERROR STATES
+
+class _ChatState extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+
+  const _ChatState({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 58, color: Colors.grey),
+            const SizedBox(height: 15),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 7),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.grey),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
