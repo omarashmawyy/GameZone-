@@ -76,9 +76,15 @@ class RawgService {
     String? platforms,
     String? metacritic,
   }) async {
+    if (apiKey.trim().isEmpty) {
+      throw Exception(
+        'RAWG API key is missing. Add RAWG_API_KEY to your .env file.',
+      );
+    }
+
     try {
       final queryParameters = <String, dynamic>{
-        'key': apiKey,
+        'key': apiKey.trim(),
         'page': page,
         'page_size': pageSize,
         'ordering': ordering,
@@ -124,10 +130,16 @@ class RawgService {
   }
 
   Future<GameModel> getGameDetails(int id) async {
+    if (apiKey.trim().isEmpty) {
+      throw Exception(
+        'RAWG API key is missing. Add RAWG_API_KEY to your .env file.',
+      );
+    }
+
     try {
       final response = await _dio.get(
         '/games/$id',
-        queryParameters: {'key': apiKey},
+        queryParameters: {'key': apiKey.trim()},
       );
 
       return GameModel.fromJson(Map<String, dynamic>.from(response.data));

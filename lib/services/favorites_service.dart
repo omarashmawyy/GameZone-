@@ -5,26 +5,36 @@ import '../models/game_model.dart';
 class FavoritesService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
-  // Get the favorites collection for a specific user
   CollectionReference<Map<String, dynamic>> _favoritesCollection(
     String userId,
   ) {
-    return _firestore.collection('users').doc(userId).collection('favorites');
+    final id = userId.trim();
+
+    if (id.isEmpty) {
+      throw ArgumentError('User ID cannot be empty.');
+    }
+
+    return _firestore.collection('users').doc(id).collection('favorites');
   }
 
-  // Add a game to favorites
   Future<void> addFavorite(String userId, GameModel game) async {
+    if (game.id <= 0) {
+      throw ArgumentError('Invalid game ID.');
+    }
+
     await _favoritesCollection(userId)
         .doc(game.id.toString())
-        .set(game.toMap());
+        .set(game.toMap(), SetOptions(merge: true));
   }
 
-  // Remove a game from favorites
   Future<void> removeFavorite(String userId, int gameId) async {
+    if (gameId <= 0) {
+      throw ArgumentError('Invalid game ID.');
+    }
+
     await _favoritesCollection(userId).doc(gameId.toString()).delete();
   }
 
-  // Get all favorites as a real-time stream
   Stream<List<GameModel>> getFavorites(String userId) {
     return _favoritesCollection(userId).snapshots().map((snapshot) {
       return snapshot.docs.map((doc) {
@@ -33,10 +43,15 @@ class FavoritesService {
     });
   }
 
-  // Check whether a game is already a favorite
   Future<bool> isFavorite(String userId, int gameId) async {
-    final doc = await _favoritesCollection(userId).doc(gameId.toString()).get();
+    if (gameId <= 0) {
+      throw ArgumentError('Invalid game ID.');
+    }
 
-    return doc.exists;
+    final document = await _favoritesCollection(userId)
+        .doc(gameId.toString())
+        .get();
+
+    return document.exists;
   }
 }

@@ -1,3 +1,4 @@
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
@@ -13,6 +14,14 @@ class CommunityScreen extends StatefulWidget {
 
 class _CommunityScreenState extends State<CommunityScreen> {
   final CommunityService _service = CommunityService();
+
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _postsStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _postsStream = _service.getPosts();
+  }
 
   void _showCreatePost() {
     final contentController = TextEditingController();
@@ -79,17 +88,18 @@ class _CommunityScreenState extends State<CommunityScreen> {
                         onPressed: isPublishing
                             ? null
                             : () async {
-                                final content = contentController.text.trim();
+                                final content =
+                                    contentController.text.trim();
 
                                 if (content.isEmpty) {
                                   ScaffoldMessenger.of(sheetContext)
                                       .showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                            'Please write something first.',
-                                          ),
-                                        ),
-                                      );
+                                    const SnackBar(
+                                      content: Text(
+                                        'Please write something first.',
+                                      ),
+                                    ),
+                                  );
                                   return;
                                 }
 
@@ -116,17 +126,22 @@ class _CommunityScreenState extends State<CommunityScreen> {
                                       ),
                                     );
                                   }
-                                } catch (e) {
+                                } catch (e, stackTrace) {
+                                  debugPrint('CREATE POST ERROR: $e');
+                                  debugPrintStack(
+                                    stackTrace: stackTrace,
+                                  );
+
                                   if (!sheetContext.mounted) return;
 
                                   ScaffoldMessenger.of(sheetContext)
                                       .showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            'Could not publish post: $e',
-                                          ),
-                                        ),
-                                      );
+                                    SnackBar(
+                                      content: Text(
+                                        'Could not publish post: $e',
+                                      ),
+                                    ),
+                                  );
 
                                   setSheetState(() {
                                     isPublishing = false;
@@ -136,9 +151,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppTheme.primary,
                           foregroundColor: Colors.black,
-                          disabledBackgroundColor: AppTheme.primary.withValues(
-                            alpha: 0.5,
-                          ),
+                          disabledBackgroundColor:
+                              AppTheme.primary.withValues(alpha: 0.5),
                           padding: const EdgeInsets.all(14),
                         ),
                         child: isPublishing
@@ -152,7 +166,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
                               )
                             : const Text(
                                 'Publish Post',
-                                style: TextStyle(fontWeight: FontWeight.bold),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                       ),
                     ),
@@ -175,32 +191,47 @@ class _CommunityScreenState extends State<CommunityScreen> {
       appBar: AppBar(
         title: const Text(
           'COMMUNITY',
-          style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.3),
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            letterSpacing: 1.3,
+          ),
         ),
         actions: [
           IconButton(
             tooltip: 'Create Post',
             onPressed: _showCreatePost,
-            icon: const Icon(Icons.add_circle_outline, color: AppTheme.primary),
+            icon: const Icon(
+              Icons.add_circle_outline,
+              color: AppTheme.primary,
+            ),
           ),
           const SizedBox(width: 8),
         ],
       ),
       body: SafeArea(
         child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: _service.getPosts(),
+          stream: _postsStream,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
-              return const _CommunityState(
+              debugPrint(
+                'COMMUNITY POSTS ERROR: ${snapshot.error}',
+              );
+              debugPrintStack(
+                stackTrace: snapshot.stackTrace,
+              );
+
+              return _CommunityState(
                 icon: Icons.error_outline,
-                title: 'Something went wrong',
-                subtitle: 'Could not load community posts.',
+                title: 'Could not load posts',
+                subtitle: snapshot.error.toString(),
               );
             }
 
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const Center(
-                child: CircularProgressIndicator(color: AppTheme.primary),
+                child: CircularProgressIndicator(
+                  color: AppTheme.primary,
+                ),
               );
             }
 
@@ -215,7 +246,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
                 const SizedBox(height: 24),
                 const Text(
                   'Latest Posts',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 const SizedBox(height: 14),
                 if (posts.isEmpty)
@@ -240,16 +274,25 @@ class _CommunityScreenState extends State<CommunityScreen> {
       decoration: BoxDecoration(
         color: AppTheme.cardColor,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppTheme.primary.withValues(alpha: 0.25)),
+        border: Border.all(
+          color: AppTheme.primary.withValues(alpha: 0.25),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.groups, size: 38, color: AppTheme.primary),
+          const Icon(
+            Icons.groups,
+            size: 38,
+            color: AppTheme.primary,
+          ),
           const SizedBox(height: 12),
           const Text(
             'Welcome to the Community',
-            style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold),
+            style: TextStyle(
+              fontSize: 21,
+              fontWeight: FontWeight.bold,
+            ),
           ),
           const SizedBox(height: 7),
           const Text(
@@ -287,7 +330,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
         ),
         Text(
           title,
-          style: const TextStyle(color: AppTheme.textSecondary, fontSize: 11),
+          style: const TextStyle(
+            color: AppTheme.textSecondary,
+            fontSize: 11,
+          ),
         ),
       ],
     );
@@ -308,23 +354,35 @@ class _CommunityScreenState extends State<CommunityScreen> {
           children: [
             CircleAvatar(
               backgroundColor: AppTheme.primary,
-              child: Icon(Icons.person, color: AppTheme.background),
+              child: Icon(
+                Icons.person,
+                color: AppTheme.background,
+              ),
             ),
             SizedBox(width: 12),
             Expanded(
               child: Text(
                 'Share something with gamers...',
-                style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+                style: TextStyle(
+                  color: AppTheme.textSecondary,
+                  fontSize: 13,
+                ),
               ),
             ),
-            Icon(Icons.add_circle, color: AppTheme.primary, size: 27),
+            Icon(
+              Icons.add_circle,
+              color: AppTheme.primary,
+              size: 27,
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildPostCard(QueryDocumentSnapshot<Map<String, dynamic>> postDoc) {
+  Widget _buildPostCard(
+    QueryDocumentSnapshot<Map<String, dynamic>> postDoc,
+  ) {
     final post = postDoc.data();
     final postId = postDoc.id;
 
@@ -333,16 +391,21 @@ class _CommunityScreenState extends State<CommunityScreen> {
     final content = post['content']?.toString() ?? '';
 
     final gameValue = post['game']?.toString() ?? '';
-    final game = gameValue.trim().isEmpty ? 'Gaming' : gameValue.trim();
+    final game = gameValue.trim().isEmpty
+        ? 'Gaming'
+        : gameValue.trim();
 
-    final likesCount = (post['likesCount'] as num?)?.toInt() ?? 0;
-    final commentsCount = (post['commentsCount'] as num?)?.toInt() ?? 0;
+    final likesCount =
+        (post['likesCount'] as num?)?.toInt() ?? 0;
+    final commentsCount =
+        (post['commentsCount'] as num?)?.toInt() ?? 0;
 
     final timestamp = post['createdAt'] is Timestamp
         ? (post['createdAt'] as Timestamp).toDate()
         : null;
 
-    final timeText = timestamp == null ? 'Just now' : _formatTime(timestamp);
+    final timeText =
+        timestamp == null ? 'Just now' : _formatTime(timestamp);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 15),
@@ -369,7 +432,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
                   children: [
                     Text(
                       username,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     Text(
                       timeText,
@@ -381,12 +446,19 @@ class _CommunityScreenState extends State<CommunityScreen> {
                   ],
                 ),
               ),
-              const Icon(Icons.public, color: AppTheme.textSecondary, size: 18),
+              const Icon(
+                Icons.public,
+                color: AppTheme.textSecondary,
+                size: 18,
+              ),
             ],
           ),
           const SizedBox(height: 14),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 5,
+            ),
             decoration: BoxDecoration(
               color: AppTheme.primary.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(8),
@@ -401,7 +473,13 @@ class _CommunityScreenState extends State<CommunityScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          Text(content, style: const TextStyle(fontSize: 14, height: 1.5)),
+          Text(
+            content,
+            style: const TextStyle(
+              fontSize: 14,
+              height: 1.5,
+            ),
+          ),
           const SizedBox(height: 16),
           const Divider(color: Colors.white10),
           Row(
@@ -409,19 +487,27 @@ class _CommunityScreenState extends State<CommunityScreen> {
               StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
                 stream: _service.getLikeStatus(postId),
                 builder: (context, likeSnapshot) {
-                  final liked = likeSnapshot.data?.exists ?? false;
+                  final liked =
+                      likeSnapshot.data?.exists ?? false;
 
                   return InkWell(
                     borderRadius: BorderRadius.circular(10),
                     onTap: () async {
                       try {
                         await _service.toggleLike(postId);
-                      } catch (e) {
+                      } catch (e, stackTrace) {
+                        debugPrint('TOGGLE LIKE ERROR: $e');
+                        debugPrintStack(
+                          stackTrace: stackTrace,
+                        );
+
                         if (!context.mounted) return;
 
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Could not update like.'),
+                          SnackBar(
+                            content: Text(
+                              'Could not update like: $e',
+                            ),
                           ),
                         );
                       }
@@ -434,7 +520,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
                       child: Row(
                         children: [
                           Icon(
-                            liked ? Icons.favorite : Icons.favorite_border,
+                            liked
+                                ? Icons.favorite
+                                : Icons.favorite_border,
                             color: liked
                                 ? Colors.redAccent
                                 : AppTheme.textSecondary,
@@ -455,7 +543,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
                   Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => CommentsScreen(postId: postId),
+                      builder: (_) => CommentsScreen(
+                        postId: postId,
+                      ),
                     ),
                   );
                 },
@@ -505,12 +595,17 @@ class _CommunityScreenState extends State<CommunityScreen> {
   }
 }
 
+// =====================================
 // COMMENTS SCREEN
+// =====================================
 
 class CommentsScreen extends StatefulWidget {
   final String postId;
 
-  const CommentsScreen({super.key, required this.postId});
+  const CommentsScreen({
+    super.key,
+    required this.postId,
+  });
 
   @override
   State<CommentsScreen> createState() => _CommentsScreenState();
@@ -518,9 +613,18 @@ class CommentsScreen extends StatefulWidget {
 
 class _CommentsScreenState extends State<CommentsScreen> {
   final CommunityService _service = CommunityService();
-  final TextEditingController _controller = TextEditingController();
+  final TextEditingController _controller =
+      TextEditingController();
+
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _commentsStream;
 
   bool _isSending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _commentsStream = _service.getComments(widget.postId);
+  }
 
   Future<void> _sendComment() async {
     final content = _controller.text.trim();
@@ -534,15 +638,21 @@ class _CommentsScreenState extends State<CommentsScreen> {
     _controller.clear();
 
     try {
-      await _service.addComment(postId: widget.postId, content: content);
-    } catch (e) {
+      await _service.addComment(
+        postId: widget.postId,
+        content: content,
+      );
+    } catch (e, stackTrace) {
+      debugPrint('SEND COMMENT ERROR: $e');
+      debugPrintStack(stackTrace: stackTrace);
+
       if (!mounted) return;
 
       _controller.text = content;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not send comment. Please try again.'),
+        SnackBar(
+          content: Text('Could not send comment: $e'),
         ),
       );
     } finally {
@@ -574,19 +684,26 @@ class _CommentsScreenState extends State<CommentsScreen> {
         children: [
           Expanded(
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: _service.getComments(widget.postId),
+              stream: _commentsStream,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return const _CommunityState(
+                  debugPrint(
+                    'GET COMMENTS ERROR: ${snapshot.error}',
+                  );
+
+                  return _CommunityState(
                     icon: Icons.error_outline,
                     title: 'Could not load comments',
-                    subtitle: 'Please try again later.',
+                    subtitle: snapshot.error.toString(),
                   );
                 }
 
-                if (snapshot.connectionState == ConnectionState.waiting) {
+                if (snapshot.connectionState ==
+                    ConnectionState.waiting) {
                   return const Center(
-                    child: CircularProgressIndicator(color: AppTheme.primary),
+                    child: CircularProgressIndicator(
+                      color: AppTheme.primary,
+                    ),
                   );
                 }
 
@@ -604,12 +721,17 @@ class _CommentsScreenState extends State<CommentsScreen> {
                   padding: const EdgeInsets.all(16),
                   itemCount: comments.length,
                   separatorBuilder: (_, _) =>
-                      const Divider(color: Colors.white10, height: 16),
+                      const Divider(
+                    color: Colors.white10,
+                    height: 16,
+                  ),
                   itemBuilder: (context, index) {
                     final comment = comments[index].data();
 
-                    final username = comment['username']?.toString() ?? 'Gamer';
-                    final content = comment['content']?.toString() ?? '';
+                    final username =
+                        comment['username']?.toString() ?? 'Gamer';
+                    final content =
+                        comment['content']?.toString() ?? '';
 
                     return Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -622,7 +744,8 @@ class _CommentsScreenState extends State<CommentsScreen> {
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                            crossAxisAlignment:
+                                CrossAxisAlignment.start,
                             children: [
                               Text(
                                 username,
@@ -702,7 +825,9 @@ class _CommentsScreenState extends State<CommentsScreen> {
   }
 }
 
-// REUSABLE COMMUNITY AVATAR
+// =====================================
+// COMMUNITY AVATAR
+// =====================================
 
 class _CommunityAvatar extends StatelessWidget {
   final String username;
@@ -737,7 +862,9 @@ class _CommunityAvatar extends StatelessWidget {
   Widget _fallbackAvatar() {
     return Center(
       child: Text(
-        username.isNotEmpty ? username[0].toUpperCase() : 'G',
+        username.isNotEmpty
+            ? username[0].toUpperCase()
+            : 'G',
         style: const TextStyle(
           color: AppTheme.background,
           fontWeight: FontWeight.bold,
@@ -747,7 +874,9 @@ class _CommunityAvatar extends StatelessWidget {
   }
 }
 
-// REUSABLE EMPTY / ERROR STATE
+// =====================================
+// EMPTY / ERROR STATE
+// =====================================
 
 class _CommunityState extends StatelessWidget {
   final IconData icon;
@@ -768,7 +897,11 @@ class _CommunityState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 55, color: AppTheme.textSecondary),
+            Icon(
+              icon,
+              size: 55,
+              color: AppTheme.textSecondary,
+            ),
             const SizedBox(height: 15),
             Text(
               title,

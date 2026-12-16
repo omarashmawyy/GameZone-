@@ -19,22 +19,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
   Future<void> _editProfile() async {
-    final auth = context.read<AuthProvider>();
-    final user = auth.currentUser;
-
+    final user = context.read<AuthProvider>().currentUser;
     if (user == null) return;
 
-    final usernameController = TextEditingController(
-      text: user.displayName ?? '',
-    );
-    final imageController = TextEditingController(
-      text: user.photoURL ?? '',
-    );
-
-    final formKey = GlobalKey<FormState>();
-    final messenger = ScaffoldMessenger.of(context);
-
-    await showModalBottomSheet(
+    final result = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppTheme.cardColor,
@@ -43,190 +31,43 @@ class _ProfileScreenState extends State<ProfileScreen> {
           top: Radius.circular(24),
         ),
       ),
-      builder: (sheetContext) {
-        bool isSaving = false;
+      builder: (_) => EditProfileSheet(
+        initialUsername: user.displayName ?? '',
+        initialImageUrl: user.photoURL ?? '',
+        onSave: (username, imageUrl) async {
+          await user.updateDisplayName(username);
+          await user.updatePhotoURL(
+            imageUrl.isEmpty ? null : imageUrl,
+          );
 
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                20,
-                24,
-                20,
-                20 + MediaQuery.of(context).viewInsets.bottom,
-              ),
-              child: Form(
-                key: formKey,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Edit Profile',
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      TextFormField(
-                        controller: usernameController,
-                        maxLength: 25,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: const InputDecoration(
-                          labelText: 'Username',
-                          prefixIcon: Icon(Icons.person_outline),
-                        ),
-                        validator: (value) {
-                          if (value == null || value.trim().isEmpty) {
-                            return 'Username cannot be empty';
-                          }
+          await _firestore
+              .collection('users')
+              .doc(user.uid)
+              .set({
+            'username': username,
+            'profileImage': imageUrl,
+          }, SetOptions(merge: true));
 
-                          if (value.trim().length < 3) {
-                            return 'Username must be at least 3 characters';
-                          }
+          await user.reload();
 
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: imageController,
-                        keyboardType: TextInputType.url,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: const InputDecoration(
-                          labelText: 'Profile Image URL',
-                          prefixIcon: Icon(Icons.image_outlined),
-                          hintText: 'https://example.com/image.jpg',
-                        ),
-                        validator: (value) {
-                          final url = value?.trim() ?? '';
+          if (!mounted) return;
 
-                          if (url.isEmpty) return null;
-
-                          final uri = Uri.tryParse(url);
-
-                          if (uri == null ||
-                              !uri.hasScheme ||
-                              (uri.scheme != 'https' &&
-                                  uri.scheme != 'http') ||
-                              uri.host.isEmpty) {
-                            return 'Please enter a valid image URL';
-                          }
-
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 20),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          onPressed: isSaving
-                              ? null
-                              : () async {
-                                  if (!formKey.currentState!.validate()) {
-                                    return;
-                                  }
-
-                                  setSheetState(() {
-                                    isSaving = true;
-                                  });
-
-                                  try {
-                                    final username =
-                                        usernameController.text.trim();
-                                    final imageUrl =
-                                        imageController.text.trim();
-
-                                    await user.updateDisplayName(username);
-
-                                    await user.updatePhotoURL(
-                                      imageUrl.isEmpty ? null : imageUrl,
-                                    );
-
-                                    await _firestore
-                                        .collection('users')
-                                        .doc(user.uid)
-                                        .set({
-                                      'username': username,
-                                      'profileImage': imageUrl,
-                                    }, SetOptions(merge: true));
-
-                                    await auth.refreshCurrentUser();
-
-                                    if (!mounted ||
-                                        !sheetContext.mounted) {
-                                      return;
-                                    }
-
-                                    setState(() {});
-
-                                    Navigator.pop(sheetContext);
-
-                                    messenger.showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Profile updated successfully!',
-                                        ),
-                                      ),
-                                    );
-                                  } catch (e) {
-                                    if (!sheetContext.mounted) return;
-
-                                    ScaffoldMessenger.of(sheetContext)
-                                        .showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          'Could not update profile: $e',
-                                        ),
-                                      ),
-                                    );
-                                  } finally {
-                                    if (sheetContext.mounted) {
-                                      setSheetState(() {
-                                        isSaving = false;
-                                      });
-                                    }
-                                  }
-                                },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.primary,
-                            foregroundColor: Colors.black,
-                            disabledBackgroundColor:
-                                AppTheme.primary.withValues(alpha: 0.5),
-                            padding: const EdgeInsets.all(15),
-                          ),
-                          child: isSaving
-                              ? const SizedBox(
-                                  height: 20,
-                                  width: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.black,
-                                  ),
-                                )
-                              : const Text(
-                                  'Save Changes',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
+          await context.read<AuthProvider>().refreshCurrentUser();
+        },
+      ),
     );
 
-    usernameController.dispose();
-    imageController.dispose();
+    if (!mounted) return;
+
+    if (result == true) {
+      setState(() {});
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Profile updated successfully!'),
+        ),
+      );
+    }
   }
 
   @override
@@ -594,17 +435,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(
-                dialogContext,
-                false,
-              ),
+              onPressed: () => Navigator.pop(dialogContext, false),
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              onPressed: () => Navigator.pop(
-                dialogContext,
-                true,
-              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.redAccent,
                 foregroundColor: Colors.white,
@@ -623,16 +458,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     try {
       await auth.logout();
-
       await favoritesProvider.clearFavorites();
     } catch (e) {
       if (!context.mounted) return;
 
       messenger.showSnackBar(
         const SnackBar(
-          content: Text(
-            'Could not log out. Please try again.',
-          ),
+          content: Text('Could not log out. Please try again.'),
         ),
       );
     }
@@ -667,6 +499,194 @@ class _ProfileScreenState extends State<ProfileScreen> {
       SnackBar(
         content: Text('$message will be available soon.'),
         backgroundColor: AppTheme.cardColor,
+      ),
+    );
+  }
+}
+
+class EditProfileSheet extends StatefulWidget {
+  final String initialUsername;
+  final String initialImageUrl;
+  final Future<void> Function(String username, String imageUrl) onSave;
+
+  const EditProfileSheet({
+    super.key,
+    required this.initialUsername,
+    required this.initialImageUrl,
+    required this.onSave,
+  });
+
+  @override
+  State<EditProfileSheet> createState() => _EditProfileSheetState();
+}
+
+class _EditProfileSheetState extends State<EditProfileSheet> {
+  late final TextEditingController _usernameController;
+  late final TextEditingController _imageController;
+
+  final _formKey = GlobalKey<FormState>();
+
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _usernameController = TextEditingController(
+      text: widget.initialUsername,
+    );
+
+    _imageController = TextEditingController(
+      text: widget.initialImageUrl,
+    );
+  }
+
+  @override
+  void dispose() {
+    _usernameController.dispose();
+    _imageController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveProfile() async {
+    if (_isSaving) return;
+
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() {
+      _isSaving = true;
+    });
+
+    try {
+      final username = _usernameController.text.trim();
+      final imageUrl = _imageController.text.trim();
+
+      await widget.onSave(username, imageUrl);
+
+      if (!mounted) return;
+
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not update profile: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        24,
+        20,
+        20 + MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Edit Profile',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 20),
+              TextFormField(
+                controller: _usernameController,
+                maxLength: 25,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                  labelText: 'Username',
+                  prefixIcon: Icon(Icons.person_outline),
+                ),
+                validator: (value) {
+                  if (value == null || value.trim().isEmpty) {
+                    return 'Username cannot be empty';
+                  }
+
+                  if (value.trim().length < 3) {
+                    return 'Username must be at least 3 characters';
+                  }
+
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _imageController,
+                keyboardType: TextInputType.url,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                  labelText: 'Profile Image URL',
+                  prefixIcon: Icon(Icons.image_outlined),
+                  hintText: 'https://example.com/image.jpg',
+                ),
+                validator: (value) {
+                  final url = value?.trim() ?? '';
+
+                  if (url.isEmpty) return null;
+
+                  final uri = Uri.tryParse(url);
+
+                  if (uri == null ||
+                      !uri.hasScheme ||
+                      (uri.scheme != 'https' && uri.scheme != 'http') ||
+                      uri.host.isEmpty) {
+                    return 'Please enter a valid image URL';
+                  }
+
+                  return null;
+                },
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _isSaving ? null : _saveProfile,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primary,
+                    foregroundColor: Colors.black,
+                    disabledBackgroundColor:
+                        AppTheme.primary.withValues(alpha: 0.5),
+                    padding: const EdgeInsets.all(15),
+                  ),
+                  child: _isSaving
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.black,
+                          ),
+                        )
+                      : const Text(
+                          'Save Changes',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

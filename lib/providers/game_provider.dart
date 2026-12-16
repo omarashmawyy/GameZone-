@@ -14,10 +14,15 @@ class GameProvider extends ChangeNotifier {
   List<GameModel> upcomingGames = [];
   List<GameModel> searchResults = [];
 
-  bool isLoading = false;
+  bool isLoadingPopular = false;
+  bool isLoadingTrending = false;
+  bool isLoadingUpcoming = false;
   bool isSearching = false;
   bool isLoadingMore = false;
 
+  String? popularError;
+  String? trendingError;
+  String? upcomingError;
   String? errorMessage;
 
   int _currentPage = 1;
@@ -41,41 +46,49 @@ class GameProvider extends ChangeNotifier {
   bool get hasActiveSearch => _currentSearch.isNotEmpty || hasActiveFilters;
 
   Future<void> loadPopularGames() async {
+    isLoadingPopular = true;
+    popularError = null;
+    notifyListeners();
+
     try {
-      isLoading = true;
-      errorMessage = null;
-      notifyListeners();
-
       final games = await _rawgService.getGames(ordering: '-rating');
-
-      // Exclude unwanted games from Popular Games
       popularGames = games.where((game) {
         return !game.name.toLowerCase().contains('hentai clicker');
       }).toList();
     } catch (e) {
-      errorMessage = e.toString();
+      popularError = e.toString();
     } finally {
-      isLoading = false;
+      isLoadingPopular = false;
       notifyListeners();
     }
   }
 
   Future<void> loadTrendingGames() async {
+    isLoadingTrending = true;
+    trendingError = null;
+    notifyListeners();
+
     try {
       trendingGames = await _rawgService.getGames(ordering: '-added');
     } catch (e) {
-      errorMessage = e.toString();
+      trendingError = e.toString();
     } finally {
+      isLoadingTrending = false;
       notifyListeners();
     }
   }
 
   Future<void> loadUpcomingGames() async {
+    isLoadingUpcoming = true;
+    upcomingError = null;
+    notifyListeners();
+
     try {
       upcomingGames = await _rawgService.getUpcomingGames();
     } catch (e) {
-      errorMessage = e.toString();
+      upcomingError = e.toString();
     } finally {
+      isLoadingUpcoming = false;
       notifyListeners();
     }
   }

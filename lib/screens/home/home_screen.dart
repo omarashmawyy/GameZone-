@@ -3,8 +3,10 @@ import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../providers/game_provider.dart';
+import '../../providers/favorites_provider.dart';
 import '../../models/game_model.dart';
 import '../../core/theme/app_theme.dart';
+import '../../widget/common_widgets.dart';
 
 import '../details/game_details_screen.dart';
 import '../search/search_screen.dart';
@@ -41,50 +43,63 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'GameZone',
-          style: TextStyle(fontWeight: FontWeight.bold),
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.sports_esports, color: AppTheme.primary),
+            SizedBox(width: 10),
+            Text(
+              'GAME ZONE',
+              style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.5),
+            ),
+          ],
         ),
         actions: [
-          // Search Button
           IconButton(
             tooltip: 'Search Games',
             icon: const Icon(Icons.search),
             onPressed: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (context) => const SearchScreen()),
+                MaterialPageRoute(builder: (_) => const SearchScreen()),
               );
             },
           ),
-
-          // Favorites Button
           IconButton(
             tooltip: 'My Favorites',
             icon: const Icon(Icons.favorite, color: Colors.redAccent),
             onPressed: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(
-                  builder: (context) => const FavoritesScreen(),
-                ),
+                MaterialPageRoute(builder: (_) => const FavoritesScreen()),
               );
             },
           ),
-
-          // Logout Button
           IconButton(
             tooltip: 'Logout',
             icon: const Icon(Icons.logout),
             onPressed: () async {
-              await auth.logout();
+              final favorites = context.read<FavoritesProvider>();
+              try {
+                await auth.logout();
+                await favorites.clearFavorites();
+              } catch (_) {
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Could not log out. Please try again.'),
+                  ),
+                );
+              }
             },
           ),
+          const SizedBox(width: 8),
         ],
       ),
 
       body: SafeArea(
         child: RefreshIndicator(
+          color: AppTheme.primary,
           onRefresh: () async {
             await Future.wait([
               games.loadPopularGames(),
@@ -95,90 +110,90 @@ class _HomeScreenState extends State<HomeScreen> {
           child: ListView(
             padding: const EdgeInsets.symmetric(vertical: 20),
             children: [
-              // Welcome Section
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(
-                      Icons.sports_esports,
-                      size: 55,
-                      color: AppTheme.primary,
-                    ),
-
-                    const SizedBox(height: 12),
-
-                    Text(
-                      'Welcome, ${user?.displayName ?? 'Gamer'}!',
-                      style: const TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-
-                    const SizedBox(height: 5),
-
-                    Text(
-                      user?.email ?? '',
-                      style: const TextStyle(color: AppTheme.textSecondary),
-                    ),
-
-                    const SizedBox(height: 10),
-
-                    const Text(
-                      'Ready to explore the gaming world?',
-                      style: TextStyle(
-                        color: AppTheme.textSecondary,
-                        fontSize: 15,
-                      ),
-                    ),
-                  ],
-                ),
+              _buildWelcomeSection(
+                user?.displayName ?? 'Gamer',
+                user?.email ?? '',
               ),
 
               const SizedBox(height: 30),
 
-              // Popular Games
               _buildGameSection(
                 title: 'Popular Games',
                 subtitle: 'Top rated games',
                 icon: Icons.local_fire_department,
                 games: games.popularGames,
-                isLoading: games.isLoading,
-                error: games.errorMessage,
+                isLoading: games.isLoadingPopular,
+                error: games.popularError,
                 onRetry: games.loadPopularGames,
               ),
 
               const SizedBox(height: 28),
 
-              // Trending Games
               _buildGameSection(
                 title: 'Trending Games',
                 subtitle: 'Most popular among players',
                 icon: Icons.trending_up,
                 games: games.trendingGames,
-                isLoading: games.isLoading,
-                error: games.errorMessage,
+                isLoading: games.isLoadingTrending,
+                error: games.trendingError,
                 onRetry: games.loadTrendingGames,
               ),
 
               const SizedBox(height: 28),
 
-              // Upcoming Games
               _buildGameSection(
                 title: 'Upcoming Games',
                 subtitle: 'Games to look forward to',
                 icon: Icons.calendar_month,
                 games: games.upcomingGames,
-                isLoading: games.isLoading,
-                error: games.errorMessage,
+                isLoading: games.isLoadingUpcoming,
+                error: games.upcomingError,
                 onRetry: games.loadUpcomingGames,
               ),
 
               const SizedBox(height: 30),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWelcomeSection(String name, String email) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: AppTheme.cardColor,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppTheme.primary.withValues(alpha: 0.2)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.sports_esports, size: 45, color: AppTheme.primary),
+            const SizedBox(height: 12),
+            Text(
+              'Welcome, $name!',
+              style: const TextStyle(fontSize: 25, fontWeight: FontWeight.bold),
+            ),
+            if (email.isNotEmpty) ...[
+              const SizedBox(height: 5),
+              Text(
+                email,
+                style: const TextStyle(
+                  color: AppTheme.textSecondary,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            const Text(
+              'Ready to explore the gaming world?',
+              style: TextStyle(color: AppTheme.textSecondary, fontSize: 14),
+            ),
+          ],
         ),
       ),
     );
@@ -198,36 +213,7 @@ class _HomeScreenState extends State<HomeScreen> {
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Row(
-            children: [
-              Icon(icon, color: AppTheme.primary, size: 25),
-
-              const SizedBox(width: 10),
-
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 21,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-
-                    Text(
-                      subtitle,
-                      style: const TextStyle(
-                        color: AppTheme.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+          child: GameSectionTitle(title: title, subtitle: subtitle, icon: icon),
         ),
 
         const SizedBox(height: 15),
@@ -245,39 +231,16 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           )
         else if (isLoading)
-          const SizedBox(
-            height: 180,
-            child: Center(child: CircularProgressIndicator()),
-          )
+          const SizedBox(height: 180, child: GameLoadingWidget())
         else if (error != null)
           SizedBox(
             height: 160,
-            child: Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(
-                    Icons.error_outline,
-                    color: Colors.redAccent,
-                    size: 30,
-                  ),
-
-                  const SizedBox(height: 8),
-
-                  const Text('Could not load games'),
-
-                  TextButton(
-                    onPressed: onRetry,
-                    child: const Text('Try Again'),
-                  ),
-                ],
-              ),
-            ),
+            child: GameErrorWidget(message: error, onRetry: onRetry),
           )
         else
           const SizedBox(
-            height: 100,
-            child: Center(child: Text('No games available')),
+            height: 120,
+            child: GameEmptyWidget(message: 'No games available'),
           ),
       ],
     );
@@ -298,7 +261,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (context) => GameDetailsScreen(gameId: game.id),
+              builder: (_) => GameDetailsScreen(gameId: game.id),
             ),
           );
         },
@@ -340,16 +303,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     Row(
                       children: [
                         const Icon(Icons.star, color: Colors.amber, size: 16),
-
                         const SizedBox(width: 4),
-
                         Text(
                           game.rating.toStringAsFixed(1),
                           style: const TextStyle(fontSize: 12),
                         ),
-
                         const Spacer(),
-
                         if (game.released != null)
                           Flexible(
                             child: Text(

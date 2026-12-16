@@ -1,16 +1,32 @@
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../services/chat_service.dart';
 
-class ChatListScreen extends StatelessWidget {
+class ChatListScreen extends StatefulWidget {
   const ChatListScreen({super.key});
 
+  @override
+  State<ChatListScreen> createState() => _ChatListScreenState();
+}
+
+class _ChatListScreenState extends State<ChatListScreen> {
   static const Color _background = Color(0xFF101014);
   static const Color _yellow = Color(0xFFFFD34E);
 
-  void _openNewChat(BuildContext context) {
+  final ChatService _chatService = ChatService();
+
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _chatsStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _chatsStream = _chatService.getMyChats();
+  }
+
+  void _openNewChat() {
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const NewChatScreen()),
@@ -19,7 +35,16 @@ class ChatListScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final chatService = ChatService();
+    if (FirebaseAuth.instance.currentUser == null) {
+      return const Scaffold(
+        backgroundColor: _background,
+        body: _ChatState(
+          icon: Icons.lock_outline,
+          title: 'Login required',
+          subtitle: 'Please login to view your conversations.',
+        ),
+      );
+    }
 
     return Scaffold(
       backgroundColor: _background,
@@ -33,23 +58,38 @@ class ChatListScreen extends StatelessWidget {
           IconButton(
             tooltip: 'New Chat',
             icon: const Icon(Icons.edit_square, color: _yellow),
-            onPressed: () => _openNewChat(context),
+            onPressed: _openNewChat,
           ),
           const SizedBox(width: 8),
         ],
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: chatService.getMyChats(),
+        stream: _chatsStream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return const _ChatState(
+            debugPrint('CHAT LIST ERROR: ${snapshot.error}');
+
+            return _ChatState(
               icon: Icons.error_outline,
-              title: 'Something went wrong',
-              subtitle: 'Could not load your conversations.',
+              title: 'Could not load conversations',
+              subtitle: _errorMessage(snapshot.error),
+              action: TextButton.icon(
+                onPressed: () {
+                  setState(() {
+                    _chatsStream = _chatService.getMyChats();
+                  });
+                },
+                icon: const Icon(Icons.refresh, color: _yellow),
+                label: const Text(
+                  'Try again',
+                  style: TextStyle(color: _yellow),
+                ),
+              ),
             );
           }
 
-          if (snapshot.connectionState == ConnectionState.waiting) {
+          if (snapshot.connectionState == ConnectionState.waiting &&
+              !snapshot.hasData) {
             return const Center(
               child: CircularProgressIndicator(color: _yellow),
             );
@@ -73,7 +113,7 @@ class ChatListScreen extends StatelessWidget {
                       backgroundColor: _yellow,
                       foregroundColor: Colors.black,
                     ),
-                    onPressed: () => _openNewChat(context),
+                    onPressed: _openNewChat,
                     icon: const Icon(Icons.add_comment),
                     label: const Text('Start New Chat'),
                   ),
@@ -84,16 +124,37 @@ class ChatListScreen extends StatelessWidget {
 
           final currentUserId = FirebaseAuth.instance.currentUser?.uid;
 
+          if (currentUserId == null) {
+            return const _ChatState(
+              icon: Icons.lock_outline,
+              title: 'Login required',
+              subtitle: 'Please login again.',
+            );
+          }
+
+          final validChats = chats.where((doc) {
+            final participants = doc.data()['participants'];
+
+            return participants is List &&
+                participants.contains(currentUserId);
+          }).toList();
+
+          if (validChats.isEmpty) {
+            return const _ChatState(
+              icon: Icons.chat_bubble_outline,
+              title: 'No conversations yet',
+              subtitle: 'Start chatting with other gamers!',
+            );
+          }
+
           return ListView.separated(
             padding: const EdgeInsets.all(16),
-            itemCount: chats.length,
+            itemCount: validChats.length,
             separatorBuilder: (_, _) => const SizedBox(height: 12),
             itemBuilder: (context, index) {
-              final chat = chats[index].data();
-
-              final participants = List<String>.from(
-                chat['participants'] ?? [],
-              );
+              final chat = validChats[index].data();
+              final participants =
+                  List<String>.from(chat['participants'] ?? []);
 
               final otherUserId = participants.firstWhere(
                 (id) => id != currentUserId,
@@ -109,7 +170,7 @@ class ChatListScreen extends StatelessWidget {
                   : null;
 
               return _ConversationTile(
-                chatService: chatService,
+                chatService: _chatService,
                 otherUserId: otherUserId,
                 lastMessage: chat['lastMessage']?.toString() ?? '',
                 lastMessageAt: lastMessageAt,
@@ -119,6 +180,24 @@ class ChatListScreen extends StatelessWidget {
         },
       ),
     );
+  }
+
+  String _errorMessage(Object? error) {
+    final value = error.toString();
+
+    if (value.contains('permission-denied')) {
+      return 'Firestore denied access. Check your Firestore Rules.';
+    }
+
+    if (value.contains('failed-precondition')) {
+      return 'A Firestore index may be missing. Check the Firebase error link.';
+    }
+
+    if (value.contains('unavailable')) {
+      return 'Firebase is unavailable. Check your internet connection.';
+    }
+
+    return 'An unexpected Firebase error occurred. Check the Debug Console.';
   }
 }
 
@@ -138,7 +217,18 @@ class _NewChatScreenState extends State<NewChatScreen> {
 
   final TextEditingController _searchController = TextEditingController();
 
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _usersStream;
+
   String _searchQuery = '';
+
+  @override
+  void initState() {
+    super.initState();
+
+    _usersStream = FirebaseFirestore.instance
+        .collection('users')
+        .snapshots();
+  }
 
   @override
   void dispose() {
@@ -179,14 +269,21 @@ class _NewChatScreenState extends State<NewChatScreen> {
                     style: const TextStyle(color: Colors.white),
                     decoration: InputDecoration(
                       hintText: 'Search gamers...',
-                      prefixIcon: const Icon(Icons.search, color: _yellow),
+                      hintStyle: const TextStyle(color: Colors.grey),
+                      prefixIcon: const Icon(
+                        Icons.search,
+                        color: _yellow,
+                      ),
                       suffixIcon: _searchQuery.isNotEmpty
                           ? IconButton(
                               onPressed: () {
                                 _searchController.clear();
                                 setState(() => _searchQuery = '');
                               },
-                              icon: const Icon(Icons.close),
+                              icon: const Icon(
+                                Icons.close,
+                                color: Colors.grey,
+                              ),
                             )
                           : null,
                       filled: true,
@@ -199,22 +296,29 @@ class _NewChatScreenState extends State<NewChatScreen> {
                   ),
                 ),
                 Expanded(
-                  child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                    stream: FirebaseFirestore.instance
-                        .collection('users')
-                        .snapshots(),
+                  child: StreamBuilder<
+                      QuerySnapshot<Map<String, dynamic>>>(
+                    stream: _usersStream,
                     builder: (context, snapshot) {
                       if (snapshot.hasError) {
+                        debugPrint(
+                          'NEW CHAT USERS ERROR: ${snapshot.error}',
+                        );
+
                         return const _ChatState(
                           icon: Icons.error_outline,
                           title: 'Could not load users',
-                          subtitle: 'Please try again later.',
+                          subtitle: 'Check Firestore permissions and try again.',
                         );
                       }
 
-                      if (snapshot.connectionState == ConnectionState.waiting) {
+                      if (snapshot.connectionState ==
+                              ConnectionState.waiting &&
+                          !snapshot.hasData) {
                         return const Center(
-                          child: CircularProgressIndicator(color: _yellow),
+                          child: CircularProgressIndicator(
+                            color: _yellow,
+                          ),
                         );
                       }
 
@@ -222,6 +326,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
                         if (doc.id == currentUserId) return false;
 
                         final user = doc.data();
+
                         final username =
                             user['username']?.toString().toLowerCase() ?? '';
 
@@ -247,13 +352,15 @@ class _NewChatScreenState extends State<NewChatScreen> {
                       return ListView.separated(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                         itemCount: users.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(height: 10),
                         itemBuilder: (context, index) {
                           final userDoc = users[index];
                           final user = userDoc.data();
 
                           final username =
                               user['username']?.toString() ?? 'Gamer';
+
                           final imageUrl =
                               user['profileImage']?.toString() ?? '';
 
@@ -331,17 +438,29 @@ class _ConversationTile extends StatelessWidget {
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: chatService.getUser(otherUserId),
       builder: (context, snapshot) {
-        if (snapshot.hasError || !snapshot.hasData || !snapshot.data!.exists) {
+        if (snapshot.hasError) {
+          debugPrint('CHAT USER ERROR: ${snapshot.error}');
+
           return const SizedBox.shrink();
         }
 
-        final user = snapshot.data!.data()!;
+        if (!snapshot.hasData || !snapshot.data!.exists) {
+          return const SizedBox.shrink();
+        }
+
+        final user = snapshot.data!.data() ?? {};
         final username = user['username']?.toString() ?? 'Gamer';
         final imageUrl = user['profileImage']?.toString() ?? '';
 
         return StreamBuilder<int>(
           stream: chatService.getUnreadCount(otherUserId),
           builder: (context, unreadSnapshot) {
+            if (unreadSnapshot.hasError) {
+              debugPrint(
+                'UNREAD COUNT ERROR: ${unreadSnapshot.error}',
+              );
+            }
+
             final unreadCount = unreadSnapshot.data ?? 0;
             final hasUnread = unreadCount > 0;
 
@@ -379,7 +498,8 @@ class _ConversationTile extends StatelessWidget {
                   username,
                   style: TextStyle(
                     color: Colors.white,
-                    fontWeight: hasUnread ? FontWeight.bold : FontWeight.w500,
+                    fontWeight:
+                        hasUnread ? FontWeight.bold : FontWeight.w500,
                   ),
                 ),
                 subtitle: Text(
@@ -388,7 +508,8 @@ class _ConversationTile extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: hasUnread ? Colors.white : Colors.grey,
-                    fontWeight: hasUnread ? FontWeight.w600 : FontWeight.normal,
+                    fontWeight:
+                        hasUnread ? FontWeight.w600 : FontWeight.normal,
                   ),
                 ),
                 trailing: Column(
@@ -397,7 +518,10 @@ class _ConversationTile extends StatelessWidget {
                   children: [
                     Text(
                       _formatDate(lastMessageAt),
-                      style: const TextStyle(color: _yellow, fontSize: 11),
+                      style: const TextStyle(
+                        color: _yellow,
+                        fontSize: 11,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     if (hasUnread)
@@ -446,8 +570,9 @@ class _ConversationTile extends StatelessWidget {
     final date = timestamp.toDate();
     final now = DateTime.now();
 
-    final sameDay =
-        date.year == now.year && date.month == now.month && date.day == now.day;
+    final sameDay = date.year == now.year &&
+        date.month == now.month &&
+        date.day == now.day;
 
     if (sameDay) {
       return '${date.hour.toString().padLeft(2, '0')}:'
@@ -455,7 +580,15 @@ class _ConversationTile extends StatelessWidget {
     }
 
     if (now.difference(date).inDays < 7 && date.isBefore(now)) {
-      const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      const weekdays = [
+        'Mon',
+        'Tue',
+        'Wed',
+        'Thu',
+        'Fri',
+        'Sat',
+        'Sun',
+      ];
 
       return weekdays[date.weekday - 1];
     }
@@ -477,15 +610,27 @@ class ChatConversationScreen extends StatefulWidget {
   });
 
   @override
-  State<ChatConversationScreen> createState() => _ChatConversationScreenState();
+  State<ChatConversationScreen> createState() =>
+      _ChatConversationScreenState();
 }
 
 class _ChatConversationScreenState extends State<ChatConversationScreen> {
+  static const Color _background = Color(0xFF101014);
+  static const Color _yellow = Color(0xFFFFD34E);
+
   final ChatService _chatService = ChatService();
   final TextEditingController _messageController = TextEditingController();
 
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _messagesStream;
+
   bool _isSending = false;
   bool _isMarkingSeen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _messagesStream = _chatService.getMessages(widget.receiverId);
+  }
 
   Future<void> _markIncomingMessagesAsSeen() async {
     if (_isMarkingSeen) return;
@@ -494,8 +639,9 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
 
     try {
       await _chatService.markMessagesAsSeen(widget.receiverId);
-    } catch (_) {
-      // The unread count will remain until Firestore accepts the update.
+    } catch (error, stackTrace) {
+      debugPrint('MARK AS SEEN ERROR: $error');
+      debugPrintStack(stackTrace: stackTrace);
     } finally {
       _isMarkingSeen = false;
     }
@@ -514,14 +660,17 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
         receiverId: widget.receiverId,
         message: message,
       );
-    } catch (e) {
+    } catch (error, stackTrace) {
+      debugPrint('SEND MESSAGE SCREEN ERROR: $error');
+      debugPrintStack(stackTrace: stackTrace);
+
       if (!mounted) return;
 
       _messageController.text = message;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not send message. Please try again.'),
+        SnackBar(
+          content: Text('Could not send message: $error'),
         ),
       );
     } finally {
@@ -542,9 +691,9 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
     final currentUserId = FirebaseAuth.instance.currentUser?.uid;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF101014),
+      backgroundColor: _background,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF101014),
+        backgroundColor: _background,
         title: Text(
           widget.userName,
           style: const TextStyle(fontWeight: FontWeight.bold),
@@ -554,31 +703,32 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
         children: [
           Expanded(
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: _chatService.getMessages(widget.receiverId),
+              stream: _messagesStream,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return const Center(
-                    child: Text(
-                      'Could not load messages.',
-                      style: TextStyle(color: Colors.white),
-                    ),
+                  debugPrint('MESSAGES STREAM ERROR: ${snapshot.error}');
+
+                  return const _ChatState(
+                    icon: Icons.error_outline,
+                    title: 'Could not load messages',
+                    subtitle: 'Check the Debug Console for the Firebase error.',
                   );
                 }
 
-                if (snapshot.connectionState == ConnectionState.waiting) {
+                if (snapshot.connectionState == ConnectionState.waiting &&
+                    !snapshot.hasData) {
                   return const Center(
-                    child: CircularProgressIndicator(color: Color(0xFFFFD34E)),
+                    child: CircularProgressIndicator(color: _yellow),
                   );
                 }
 
                 final messages = snapshot.data?.docs ?? [];
 
                 if (messages.isEmpty) {
-                  return const Center(
-                    child: Text(
-                      'Start the conversation!',
-                      style: TextStyle(color: Colors.grey),
-                    ),
+                  return const _ChatState(
+                    icon: Icons.chat_bubble_outline,
+                    title: 'Start the conversation!',
+                    subtitle: 'Send your first message below.',
                   );
                 }
 
@@ -611,7 +761,8 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
 
                     final time = timestamp == null
                         ? ''
-                        : TimeOfDay.fromDateTime(timestamp).format(context);
+                        : TimeOfDay.fromDateTime(timestamp)
+                            .format(context);
 
                     final isSeen = data['isSeen'] == true;
 
@@ -621,7 +772,8 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                           : Alignment.centerLeft,
                       child: Container(
                         constraints: BoxConstraints(
-                          maxWidth: MediaQuery.of(context).size.width * 0.75,
+                          maxWidth:
+                              MediaQuery.of(context).size.width * 0.75,
                         ),
                         margin: const EdgeInsets.only(bottom: 12),
                         padding: const EdgeInsets.symmetric(
@@ -630,7 +782,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                         ),
                         decoration: BoxDecoration(
                           color: isMe
-                              ? const Color(0xFFFFD34E)
+                              ? _yellow
                               : const Color(0xFF1B1B21),
                           borderRadius: BorderRadius.circular(16),
                         ),
@@ -660,7 +812,9 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                                 if (isMe) ...[
                                   const SizedBox(width: 5),
                                   Icon(
-                                    isSeen ? Icons.done_all : Icons.done,
+                                    isSeen
+                                        ? Icons.done_all
+                                        : Icons.done,
                                     size: 14,
                                     color: isSeen
                                         ? Colors.blue
@@ -695,8 +849,9 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                       style: const TextStyle(color: Colors.white),
                       decoration: InputDecoration(
                         hintText: 'Type a message...',
+                        hintStyle: const TextStyle(color: Colors.grey),
                         filled: true,
-                        fillColor: const Color(0xFF101014),
+                        fillColor: _background,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(25),
                           borderSide: BorderSide.none,
@@ -707,8 +862,17 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                   const SizedBox(width: 8),
                   IconButton(
                     onPressed: _isSending ? null : _sendMessage,
-                    icon: const Icon(Icons.send),
-                    color: const Color(0xFFFFD34E),
+                    icon: _isSending
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: _yellow,
+                            ),
+                          )
+                        : const Icon(Icons.send),
+                    color: _yellow,
                   ),
                 ],
               ),
@@ -783,11 +947,13 @@ class _ChatState extends StatelessWidget {
   final IconData icon;
   final String title;
   final String subtitle;
+  final Widget? action;
 
   const _ChatState({
     required this.icon,
     required this.title,
     required this.subtitle,
+    this.action,
   });
 
   @override
@@ -815,6 +981,10 @@ class _ChatState extends StatelessWidget {
               textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.grey),
             ),
+            if (action != null) ...[
+              const SizedBox(height: 16),
+              action!,
+            ],
           ],
         ),
       ),

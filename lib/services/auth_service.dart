@@ -9,6 +9,11 @@ class AuthService {
 
   Stream<User?> get authStateChanges => _auth.authStateChanges();
 
+  Future<User?> reloadCurrentUser() async {
+    await _auth.currentUser?.reload();
+    return _auth.currentUser;
+  }
+
   Future<void> register({
     required String username,
     required String email,
@@ -21,16 +26,26 @@ class AuthService {
 
     final user = credential.user!;
 
-    await user.updateDisplayName(username.trim());
+    try {
+      await user.updateDisplayName(username.trim());
 
-    await _firestore.collection('users').doc(user.uid).set({
-      'uid': user.uid,
-      'username': username.trim(),
-      'email': email.trim(),
-      'profileImage': '',
-      'favoriteGenres': [],
-      'createdAt': FieldValue.serverTimestamp(),
-    });
+      await _firestore.collection('users').doc(user.uid).set({
+        'uid': user.uid,
+        'username': username.trim(),
+        'email': email.trim(),
+        'profileImage': '',
+        'favoriteGenres': [],
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {
+      // Avoid leaving a partially registered session when profile creation fails.
+      try {
+        await user.delete();
+      } catch (_) {
+        await _auth.signOut();
+      }
+      rethrow;
+    }
   }
 
   Future<void> login({required String email, required String password}) async {

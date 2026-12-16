@@ -1,4 +1,7 @@
-import 'package:flutter/material.dart';
+
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../services/auth_service.dart';
@@ -6,21 +9,63 @@ import '../services/auth_service.dart';
 class AuthProvider extends ChangeNotifier {
   final AuthService _authService = AuthService();
 
+  StreamSubscription<User?>? _authSubscription;
+
+  User? _currentUser;
   bool _isLoading = false;
   String? _errorMessage;
+  bool _isDisposed = false;
 
-  bool get isLoading => _isLoading;
-  String? get errorMessage => _errorMessage;
+  AuthProvider() {
+    _currentUser = _authService.currentUser;
 
-  User? get currentUser => _authService.currentUser;
+    _authSubscription = _authService.authStateChanges.listen(
+      (user) {
+        if (_isDisposed) return;
 
-  Stream<User?> get authStateChanges => _authService.authStateChanges;
+        _currentUser = user;
+        _notifySafely();
+      },
+      onError: (Object error) {
+        if (_isDisposed) return;
 
-  Future<bool> login(String email, String password) {
-    return _execute(() => _authService.login(email: email, password: password));
+        _errorMessage =
+            'Could not refresh authentication state.';
+
+        _notifySafely();
+      },
+    );
   }
 
-  Future<bool> register(String username, String email, String password) {
+  bool get isLoading => _isLoading;
+
+  String? get errorMessage => _errorMessage;
+
+  User? get currentUser => _currentUser;
+
+  Stream<User?> get authStateChanges =>
+      _authService.authStateChanges;
+
+  void _notifySafely() {
+    if (!_isDisposed) {
+      notifyListeners();
+    }
+  }
+
+  Future<bool> login(String email, String password) {
+    return _execute(
+      () => _authService.login(
+        email: email,
+        password: password,
+      ),
+    );
+  }
+
+  Future<bool> register(
+    String username,
+    String email,
+    String password,
+  ) {
     return _execute(
       () => _authService.register(
         username: username,
@@ -31,22 +76,65 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<bool> resetPassword(String email) {
-    return _execute(() => _authService.resetPassword(email));
+    return _execute(
+      () => _authService.resetPassword(email),
+    );
+  }
+
+  Future<void> refreshCurrentUser() async {
+    if (_isDisposed) return;
+
+    final user = await _authService.reloadCurrentUser();
+
+    if (_isDisposed) return;
+
+    _currentUser = user;
+    _notifySafely();
   }
 
   Future<void> logout() async {
-    await _authService.logout();
+    if (_isDisposed) return;
+
+    _errorMessage = null;
+
+    try {
+      await _authService.logout();
+
+      if (_isDisposed) return;
+
+      _currentUser = null;
+    } on FirebaseAuthException catch (e) {
+      if (!_isDisposed) {
+        _errorMessage =
+            e.message ?? 'Could not sign out. Please try again.';
+      }
+
+      rethrow;
+    } finally {
+      _notifySafely();
+    }
   }
 
-  Future<bool> _execute(Future<void> Function() action) async {
+  Future<bool> _execute(
+    Future<void> Function() action,
+  ) async {
+    if (_isDisposed) return false;
+
     _isLoading = true;
     _errorMessage = null;
-    notifyListeners();
+    _notifySafely();
 
     try {
       await action();
+
+      if (_isDisposed) return false;
+
+      _currentUser = _authService.currentUser;
+
       return true;
     } on FirebaseAuthException catch (e) {
+      if (_isDisposed) return false;
+
       switch (e.code) {
         case 'email-already-in-use':
           _errorMessage = 'Email already registered.';
@@ -71,16 +159,33 @@ class AuthProvider extends ChangeNotifier {
           break;
 
         default:
-          _errorMessage = e.message ?? 'Authentication failed.';
+          _errorMessage =
+              e.message ?? 'Authentication failed.';
       }
 
       return false;
     } catch (e) {
-      _errorMessage = 'Something went wrong. Please try again.';
+      if (_isDisposed) return false;
+
+      _errorMessage =
+          'Something went wrong. Please try again.';
+
       return false;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (!_isDisposed) {
+        _isLoading = false;
+        _notifySafely();
+      }
     }
+  }
+
+  @override
+  void dispose() {
+    _isDisposed = true;
+
+    _authSubscription?.cancel();
+    _authSubscription = null;
+
+    super.dispose();
   }
 }
