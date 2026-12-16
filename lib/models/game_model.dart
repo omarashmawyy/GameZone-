@@ -1,3 +1,4 @@
+
 class GameModel {
   final int id;
   final String name;
@@ -17,24 +18,61 @@ class GameModel {
     this.genres = const [],
   });
 
-  // Convert RAWG JSON into GameModel
+  // Safely convert any value to String.
+  static String? _toNullableString(dynamic value) {
+    if (value == null) return null;
+
+    final result = value.toString().trim();
+    return result.isEmpty ? null : result;
+  }
+
+  // Safely convert values to int.
+  static int _toInt(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+
+    return int.tryParse(value?.toString() ?? '') ?? 0;
+  }
+
+  // Safely convert values to double.
+  static double _toDouble(dynamic value) {
+    if (value is num) return value.toDouble();
+
+    return double.tryParse(value?.toString() ?? '') ?? 0.0;
+  }
+
+  // Safely parse RAWG genres.
+  static List<String> _parseGenres(dynamic value) {
+    if (value is! List) return [];
+
+    return value
+        .map((genre) {
+          if (genre is Map) {
+            return _toNullableString(genre['name']);
+          }
+
+          return null;
+        })
+        .whereType<String>()
+        .toList();
+  }
+
+  // Convert RAWG JSON into GameModel.
   factory GameModel.fromJson(Map<String, dynamic> json) {
     return GameModel(
-      id: json['id'] ?? 0,
-      name: json['name'] ?? 'Unknown Game',
-      backgroundImage: json['background_image'],
-      rating: (json['rating'] as num?)?.toDouble() ?? 0.0,
-      released: json['released'],
-      description: json['description_raw'],
-      genres:
-          (json['genres'] as List<dynamic>?)
-              ?.map((genre) => genre['name'] as String)
-              .toList() ??
-          [],
+      id: _toInt(json['id']),
+      name: _toNullableString(json['name']) ?? 'Unknown Game',
+      backgroundImage: _toNullableString(json['background_image']),
+      rating: _toDouble(json['rating']),
+      released: _toNullableString(json['released']),
+      description: _toNullableString(
+        json['description_raw'] ?? json['description'],
+      ),
+      genres: _parseGenres(json['genres']),
     );
   }
 
-  // Convert GameModel into Map for Firestore
+  // Convert GameModel into Map for Firestore.
   Map<String, dynamic> toMap() {
     return {
       'id': id,
@@ -47,20 +85,23 @@ class GameModel {
     };
   }
 
-  // Convert Firestore Map into GameModel
+  // Convert Firestore Map into GameModel.
   factory GameModel.fromMap(Map<String, dynamic> map) {
+    final genresData = map['genres'];
+
     return GameModel(
-      id: (map['id'] as num?)?.toInt() ?? 0,
-      name: map['name'] as String? ?? 'Unknown Game',
-      backgroundImage: map['backgroundImage'] as String?,
-      rating: (map['rating'] as num?)?.toDouble() ?? 0.0,
-      released: map['released'] as String?,
-      description: map['description'] as String?,
-      genres:
-          (map['genres'] as List<dynamic>?)
-              ?.map((genre) => genre.toString())
-              .toList() ??
-          [],
+      id: _toInt(map['id']),
+      name: _toNullableString(map['name']) ?? 'Unknown Game',
+      backgroundImage: _toNullableString(map['backgroundImage']),
+      rating: _toDouble(map['rating']),
+      released: _toNullableString(map['released']),
+      description: _toNullableString(map['description']),
+      genres: genresData is List
+          ? genresData
+              .map(_toNullableString)
+              .whereType<String>()
+              .toList()
+          : [],
     );
   }
 }

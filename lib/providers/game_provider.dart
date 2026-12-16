@@ -52,11 +52,14 @@ class GameProvider extends ChangeNotifier {
 
     try {
       final games = await _rawgService.getGames(ordering: '-rating');
+
       popularGames = games.where((game) {
         return !game.name.toLowerCase().contains('hentai clicker');
       }).toList();
-    } catch (e) {
+    } catch (e, stackTrace) {
       popularError = e.toString();
+      debugPrint('POPULAR GAMES ERROR: $e');
+      debugPrintStack(stackTrace: stackTrace);
     } finally {
       isLoadingPopular = false;
       notifyListeners();
@@ -70,8 +73,10 @@ class GameProvider extends ChangeNotifier {
 
     try {
       trendingGames = await _rawgService.getGames(ordering: '-added');
-    } catch (e) {
+    } catch (e, stackTrace) {
       trendingError = e.toString();
+      debugPrint('TRENDING GAMES ERROR: $e');
+      debugPrintStack(stackTrace: stackTrace);
     } finally {
       isLoadingTrending = false;
       notifyListeners();
@@ -85,8 +90,10 @@ class GameProvider extends ChangeNotifier {
 
     try {
       upcomingGames = await _rawgService.getUpcomingGames();
-    } catch (e) {
+    } catch (e, stackTrace) {
       upcomingError = e.toString();
+      debugPrint('UPCOMING GAMES ERROR: $e');
+      debugPrintStack(stackTrace: stackTrace);
     } finally {
       isLoadingUpcoming = false;
       notifyListeners();
@@ -153,10 +160,12 @@ class GameProvider extends ChangeNotifier {
 
       searchResults = results;
       hasMore = results.length >= 20;
-    } catch (e) {
+    } catch (e, stackTrace) {
       if (requestId != _requestId) return;
 
       errorMessage = e.toString();
+      debugPrint('SEARCH GAMES ERROR: $e');
+      debugPrintStack(stackTrace: stackTrace);
     } finally {
       if (requestId == _requestId) {
         isSearching = false;
@@ -191,9 +200,11 @@ class GameProvider extends ChangeNotifier {
       searchResults.addAll(newGames);
       _currentPage = nextPage;
       hasMore = newGames.length >= 20;
-    } catch (e) {
+    } catch (e, stackTrace) {
       if (requestId == _requestId) {
         errorMessage = e.toString();
+        debugPrint('LOAD MORE GAMES ERROR: $e');
+        debugPrintStack(stackTrace: stackTrace);
       }
     } finally {
       if (requestId == _requestId) {
@@ -205,11 +216,18 @@ class GameProvider extends ChangeNotifier {
 
   Future<GameModel?> getGameDetails(int id) async {
     try {
-      return await _rawgService.getGameDetails(id);
-    } catch (e) {
+      errorMessage = null;
+
+      final game = await _rawgService.getGameDetails(id);
+
+      return game;
+    } catch (e, stackTrace) {
       errorMessage = e.toString();
-      notifyListeners();
-      return null;
+
+      debugPrint('GAME DETAILS ERROR: $e');
+      debugPrintStack(stackTrace: stackTrace);
+
+      rethrow;
     }
   }
 }

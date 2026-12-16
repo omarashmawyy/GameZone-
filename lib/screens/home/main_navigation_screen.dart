@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
@@ -5,6 +6,7 @@ import 'home_screen.dart';
 import '../search/search_screen.dart';
 import '../favorites/favorites_screen.dart';
 import '../community/community_screen.dart';
+import '../friends/friends_screen.dart';
 import '../chat/chat_list_screen.dart';
 import '../profile/profile_screen.dart';
 
@@ -23,6 +25,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     SearchScreen(),
     FavoritesScreen(),
     CommunityScreen(),
+    FriendsScreen(),
     ChatListScreen(),
     ProfileScreen(),
   ];
@@ -49,6 +52,11 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       label: 'Community',
     ),
     _NavItem(
+      icon: Icons.person_add_alt_1_outlined,
+      activeIcon: Icons.person_add_alt_1_rounded,
+      label: 'Friends',
+    ),
+    _NavItem(
       icon: Icons.chat_bubble_outline_rounded,
       activeIcon: Icons.chat_bubble_rounded,
       label: 'Messages',
@@ -71,13 +79,14 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   @override
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final isSmallScreen = screenWidth < 360;
+    final isSmallScreen = screenWidth < 390;
 
     return Scaffold(
       backgroundColor: AppTheme.background,
-
-      body: IndexedStack(index: _selectedIndex, children: _screens),
-
+      body: IndexedStack(
+        index: _selectedIndex,
+        children: _screens,
+      ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: AppTheme.cardColor,
@@ -102,8 +111,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                     color: Colors.transparent,
                     child: InkWell(
                       onTap: () => _onItemTapped(index),
-                      splashColor: AppTheme.primary.withValues(alpha: 0.10),
-                      highlightColor: AppTheme.primary.withValues(alpha: 0.05),
+                      splashColor:
+                          AppTheme.primary.withValues(alpha: 0.10),
+                      highlightColor:
+                          AppTheme.primary.withValues(alpha: 0.05),
                       child: Semantics(
                         label: item.label,
                         button: true,
@@ -119,21 +130,26 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               AnimatedContainer(
-                                duration: const Duration(milliseconds: 220),
+                                duration:
+                                    const Duration(milliseconds: 220),
                                 curve: Curves.easeInOut,
                                 width: 40,
                                 height: 30,
                                 decoration: BoxDecoration(
                                   color: isSelected
-                                      ? AppTheme.primary.withValues(alpha: 0.14)
+                                      ? AppTheme.primary
+                                          .withValues(alpha: 0.14)
                                       : Colors.transparent,
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: AnimatedScale(
                                   scale: isSelected ? 1.08 : 1.0,
-                                  duration: const Duration(milliseconds: 220),
+                                  duration:
+                                      const Duration(milliseconds: 220),
                                   child: Icon(
-                                    isSelected ? item.activeIcon : item.icon,
+                                    isSelected
+                                        ? item.activeIcon
+                                        : item.icon,
                                     color: isSelected
                                         ? AppTheme.primary
                                         : AppTheme.textSecondary,
@@ -141,11 +157,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                                   ),
                                 ),
                               ),
-
                               const SizedBox(height: 4),
-
                               AnimatedDefaultTextStyle(
-                                duration: const Duration(milliseconds: 200),
+                                duration:
+                                    const Duration(milliseconds: 200),
                                 style: TextStyle(
                                   fontSize: isSmallScreen ? 8 : 9,
                                   fontWeight: isSelected

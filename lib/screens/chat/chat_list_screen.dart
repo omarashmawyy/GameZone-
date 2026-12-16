@@ -18,7 +18,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
 
   final ChatService _chatService = ChatService();
 
-  late final Stream<QuerySnapshot<Map<String, dynamic>>> _chatsStream;
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _chatsStream;
 
   @override
   void initState() {
@@ -97,32 +97,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
 
           final chats = snapshot.data?.docs ?? [];
 
-          if (chats.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const _ChatState(
-                    icon: Icons.chat_bubble_outline,
-                    title: 'No conversations yet',
-                    subtitle: 'Start chatting with other gamers!',
-                  ),
-                  const SizedBox(height: 20),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _yellow,
-                      foregroundColor: Colors.black,
-                    ),
-                    onPressed: _openNewChat,
-                    icon: const Icon(Icons.add_comment),
-                    label: const Text('Start New Chat'),
-                  ),
-                ],
-              ),
-            );
-          }
-
-          final currentUserId = FirebaseAuth.instance.currentUser?.uid;
+          final currentUserId =
+              FirebaseAuth.instance.currentUser?.uid;
 
           if (currentUserId == null) {
             return const _ChatState(
@@ -140,10 +116,27 @@ class _ChatListScreenState extends State<ChatListScreen> {
           }).toList();
 
           if (validChats.isEmpty) {
-            return const _ChatState(
-              icon: Icons.chat_bubble_outline,
-              title: 'No conversations yet',
-              subtitle: 'Start chatting with other gamers!',
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const _ChatState(
+                    icon: Icons.chat_bubble_outline,
+                    title: 'No conversations yet',
+                    subtitle: 'Add friends and start chatting!',
+                  ),
+                  const SizedBox(height: 20),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _yellow,
+                      foregroundColor: Colors.black,
+                    ),
+                    onPressed: _openNewChat,
+                    icon: const Icon(Icons.add_comment),
+                    label: const Text('Start New Chat'),
+                  ),
+                ],
+              ),
             );
           }
 
@@ -153,6 +146,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
             separatorBuilder: (_, _) => const SizedBox(height: 12),
             itemBuilder: (context, index) {
               final chat = validChats[index].data();
+
               final participants =
                   List<String>.from(chat['participants'] ?? []);
 
@@ -190,18 +184,18 @@ class _ChatListScreenState extends State<ChatListScreen> {
     }
 
     if (value.contains('failed-precondition')) {
-      return 'A Firestore index may be missing. Check the Firebase error link.';
+      return 'A Firestore index may be missing.';
     }
 
     if (value.contains('unavailable')) {
       return 'Firebase is unavailable. Check your internet connection.';
     }
 
-    return 'An unexpected Firebase error occurred. Check the Debug Console.';
+    return 'An unexpected Firebase error occurred.';
   }
 }
 
-// NEW CHAT SCREEN
+// NEW CHAT SCREEN - FRIENDS ONLY
 
 class NewChatScreen extends StatefulWidget {
   const NewChatScreen({super.key});
@@ -215,20 +209,11 @@ class _NewChatScreenState extends State<NewChatScreen> {
   static const Color _card = Color(0xFF1B1B21);
   static const Color _yellow = Color(0xFFFFD34E);
 
-  final TextEditingController _searchController = TextEditingController();
-
-  late final Stream<QuerySnapshot<Map<String, dynamic>>> _usersStream;
+  final ChatService _chatService = ChatService();
+  final TextEditingController _searchController =
+      TextEditingController();
 
   String _searchQuery = '';
-
-  @override
-  void initState() {
-    super.initState();
-
-    _usersStream = FirebaseFirestore.instance
-        .collection('users')
-        .snapshots();
-  }
 
   @override
   void dispose() {
@@ -238,7 +223,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final currentUserId = FirebaseAuth.instance.currentUser?.uid;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
 
     return Scaffold(
       backgroundColor: _background,
@@ -249,11 +234,11 @@ class _NewChatScreenState extends State<NewChatScreen> {
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
       ),
-      body: currentUserId == null
+      body: uid == null
           ? const _ChatState(
               icon: Icons.lock_outline,
               title: 'Login required',
-              subtitle: 'Please login to start a conversation.',
+              subtitle: 'Please login first.',
             )
           : Column(
               children: [
@@ -268,7 +253,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
                     },
                     style: const TextStyle(color: Colors.white),
                     decoration: InputDecoration(
-                      hintText: 'Search gamers...',
+                      hintText: 'Search your friends...',
                       hintStyle: const TextStyle(color: Colors.grey),
                       prefixIcon: const Icon(
                         Icons.search,
@@ -298,17 +283,17 @@ class _NewChatScreenState extends State<NewChatScreen> {
                 Expanded(
                   child: StreamBuilder<
                       QuerySnapshot<Map<String, dynamic>>>(
-                    stream: _usersStream,
+                    stream: _chatService.getMyFriends(),
                     builder: (context, snapshot) {
                       if (snapshot.hasError) {
                         debugPrint(
-                          'NEW CHAT USERS ERROR: ${snapshot.error}',
+                          'FRIENDS STREAM ERROR: ${snapshot.error}',
                         );
 
                         return const _ChatState(
                           icon: Icons.error_outline,
-                          title: 'Could not load users',
-                          subtitle: 'Check Firestore permissions and try again.',
+                          title: 'Could not load friends',
+                          subtitle: 'Check Firestore permissions.',
                         );
                       }
 
@@ -322,87 +307,126 @@ class _NewChatScreenState extends State<NewChatScreen> {
                         );
                       }
 
-                      final users = (snapshot.data?.docs ?? []).where((doc) {
-                        if (doc.id == currentUserId) return false;
+                      final friendships = snapshot.data?.docs ?? [];
 
-                        final user = doc.data();
+                      final friendIds = friendships
+                          .map((doc) {
+                            final users =
+                                List<String>.from(
+                              doc.data()['users'] ?? [],
+                            );
 
-                        final username =
-                            user['username']?.toString().toLowerCase() ?? '';
+                            return users.firstWhere(
+                              (id) => id != uid,
+                              orElse: () => '',
+                            );
+                          })
+                          .where((id) => id.isNotEmpty)
+                          .toSet()
+                          .toList();
 
-                        final email =
-                            user['email']?.toString().toLowerCase() ?? '';
-
-                        return username.contains(_searchQuery) ||
-                            email.contains(_searchQuery);
-                      }).toList();
-
-                      if (users.isEmpty) {
-                        return _ChatState(
+                      if (friendIds.isEmpty) {
+                        return const _ChatState(
                           icon: Icons.people_outline,
-                          title: _searchQuery.isEmpty
-                              ? 'No other users found'
-                              : 'No gamers found',
-                          subtitle: _searchQuery.isEmpty
-                              ? 'Other gamers will appear here.'
-                              : 'Try another username.',
+                          title: 'No friends yet',
+                          subtitle:
+                              'Add friends first to start chatting.',
                         );
                       }
 
                       return ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                        itemCount: users.length,
+                        padding: const EdgeInsets.fromLTRB(
+                          16,
+                          0,
+                          16,
+                          16,
+                        ),
+                        itemCount: friendIds.length,
                         separatorBuilder: (_, _) =>
                             const SizedBox(height: 10),
                         itemBuilder: (context, index) {
-                          final userDoc = users[index];
-                          final user = userDoc.data();
+                          final friendId = friendIds[index];
 
-                          final username =
-                              user['username']?.toString() ?? 'Gamer';
+                          return StreamBuilder<
+                              DocumentSnapshot<Map<String, dynamic>>>(
+                            stream: _chatService.getUser(friendId),
+                            builder: (context, userSnapshot) {
+                              if (userSnapshot.hasError) {
+                                return const SizedBox.shrink();
+                              }
 
-                          final imageUrl =
-                              user['profileImage']?.toString() ?? '';
+                              if (!userSnapshot.hasData ||
+                                  !userSnapshot.data!.exists) {
+                                return const SizedBox.shrink();
+                              }
 
-                          return Card(
-                            color: _card,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: ListTile(
-                              contentPadding: const EdgeInsets.all(12),
-                              leading: _UserAvatar(
-                                username: username,
-                                imageUrl: imageUrl,
-                                radius: 26,
-                              ),
-                              title: Text(
-                                username,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
+                              final user =
+                                  userSnapshot.data!.data() ?? {};
+
+                              final username =
+                                  user['username']?.toString() ?? 'Gamer';
+
+                              final email =
+                                  user['email']?.toString() ?? '';
+
+                              final imageUrl =
+                                  user['profileImage']?.toString() ?? '';
+
+                              final matches =
+                                  username.toLowerCase().contains(
+                                        _searchQuery,
+                                      ) ||
+                                      email.toLowerCase().contains(
+                                        _searchQuery,
+                                      );
+
+                              if (!matches) {
+                                return const SizedBox.shrink();
+                              }
+
+                              return Card(
+                                color: _card,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
                                 ),
-                              ),
-                              subtitle: const Text(
-                                'Tap to start a conversation',
-                                style: TextStyle(color: Colors.grey),
-                              ),
-                              trailing: const Icon(
-                                Icons.chat_bubble_outline,
-                                color: _yellow,
-                              ),
-                              onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => ChatConversationScreen(
-                                      userName: username,
-                                      receiverId: userDoc.id,
+                                child: ListTile(
+                                  contentPadding:
+                                      const EdgeInsets.all(12),
+                                  leading: _UserAvatar(
+                                    username: username,
+                                    imageUrl: imageUrl,
+                                    radius: 26,
+                                  ),
+                                  title: Text(
+                                    username,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
                                     ),
                                   ),
-                                );
-                              },
-                            ),
+                                  subtitle: const Text(
+                                    'Friend',
+                                    style: TextStyle(color: _yellow),
+                                  ),
+                                  trailing: const Icon(
+                                    Icons.chat_bubble_outline,
+                                    color: _yellow,
+                                  ),
+                                  onTap: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) =>
+                                            ChatConversationScreen(
+                                          userName: username,
+                                          receiverId: friendId,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              );
+                            },
                           );
                         },
                       );
@@ -438,13 +462,9 @@ class _ConversationTile extends StatelessWidget {
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: chatService.getUser(otherUserId),
       builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          debugPrint('CHAT USER ERROR: ${snapshot.error}');
-
-          return const SizedBox.shrink();
-        }
-
-        if (!snapshot.hasData || !snapshot.data!.exists) {
+        if (snapshot.hasError ||
+            !snapshot.hasData ||
+            !snapshot.data!.exists) {
           return const SizedBox.shrink();
         }
 
@@ -455,12 +475,6 @@ class _ConversationTile extends StatelessWidget {
         return StreamBuilder<int>(
           stream: chatService.getUnreadCount(otherUserId),
           builder: (context, unreadSnapshot) {
-            if (unreadSnapshot.hasError) {
-              debugPrint(
-                'UNREAD COUNT ERROR: ${unreadSnapshot.error}',
-              );
-            }
-
             final unreadCount = unreadSnapshot.data ?? 0;
             final hasUnread = unreadCount > 0;
 
@@ -488,7 +502,10 @@ class _ConversationTile extends StatelessWidget {
                           decoration: BoxDecoration(
                             color: _yellow,
                             shape: BoxShape.circle,
-                            border: Border.all(color: _card, width: 2),
+                            border: Border.all(
+                              color: _card,
+                              width: 2,
+                            ),
                           ),
                         ),
                       ),
@@ -614,12 +631,14 @@ class ChatConversationScreen extends StatefulWidget {
       _ChatConversationScreenState();
 }
 
-class _ChatConversationScreenState extends State<ChatConversationScreen> {
+class _ChatConversationScreenState
+    extends State<ChatConversationScreen> {
   static const Color _background = Color(0xFF101014);
   static const Color _yellow = Color(0xFFFFD34E);
 
   final ChatService _chatService = ChatService();
-  final TextEditingController _messageController = TextEditingController();
+  final TextEditingController _messageController =
+      TextEditingController();
 
   late final Stream<QuerySnapshot<Map<String, dynamic>>> _messagesStream;
 
@@ -688,7 +707,8 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final currentUserId = FirebaseAuth.instance.currentUser?.uid;
+    final currentUserId =
+        FirebaseAuth.instance.currentUser?.uid;
 
     return Scaffold(
       backgroundColor: _background,
@@ -702,7 +722,8 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
       body: Column(
         children: [
           Expanded(
-            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            child: StreamBuilder<
+                QuerySnapshot<Map<String, dynamic>>>(
               stream: _messagesStream,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
@@ -711,14 +732,18 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                   return const _ChatState(
                     icon: Icons.error_outline,
                     title: 'Could not load messages',
-                    subtitle: 'Check the Debug Console for the Firebase error.',
+                    subtitle:
+                        'Check the Debug Console for the Firebase error.',
                   );
                 }
 
-                if (snapshot.connectionState == ConnectionState.waiting &&
+                if (snapshot.connectionState ==
+                        ConnectionState.waiting &&
                     !snapshot.hasData) {
                   return const Center(
-                    child: CircularProgressIndicator(color: _yellow),
+                    child: CircularProgressIndicator(
+                      color: _yellow,
+                    ),
                   );
                 }
 
@@ -792,7 +817,8 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                             Text(
                               data['text']?.toString() ?? '',
                               style: TextStyle(
-                                color: isMe ? Colors.black : Colors.white,
+                                color:
+                                    isMe ? Colors.black : Colors.white,
                                 fontSize: 15,
                               ),
                             ),
@@ -849,7 +875,8 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                       style: const TextStyle(color: Colors.white),
                       decoration: InputDecoration(
                         hintText: 'Type a message...',
-                        hintStyle: const TextStyle(color: Colors.grey),
+                        hintStyle:
+                            const TextStyle(color: Colors.grey),
                         filled: true,
                         fillColor: _background,
                         border: OutlineInputBorder(
